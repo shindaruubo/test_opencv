@@ -11,6 +11,8 @@ const matchCanvas = document.getElementById('match_canvas');
 const alignedCanvas = document.getElementById('aligned_canvas');
 const diffCanvas = document.getElementById('diff_canvas');
 
+const fileInput = document.getElementById('file_input');
+
 // それぞれの画像がセット済みかどうか
 let hasSourceImage = false;
 let hasCameraImage = false;
@@ -24,7 +26,10 @@ const cvReady = (async () => {
 })();
 
 // --- カメラの起動 ---
-navigator.mediaDevices.getUserMedia({ video: true, audio: false })
+navigator.mediaDevices.getUserMedia({
+    video: { facingMode: { ideal: 'environment' } },
+    audio: false
+})
     .then((stream) => {
         video.srcObject = stream;
     })
@@ -53,10 +58,21 @@ async function setSourceImageFromFile(file) {
     if (!file || !file.type.startsWith('image/')) return;
 
     const bitmap = await createImageBitmap(file);
-    pasteCanvas.width = bitmap.width;
-    pasteCanvas.height = bitmap.height;
+
+    // スマホの超高画質写真で固まらないよう、長辺を最大800pxに抑える
+    const maxSide = 800;
+    let drawW = bitmap.width;
+    let drawH = bitmap.height;
+    if (Math.max(drawW, drawH) > maxSide) {
+        const scale = maxSide / Math.max(drawW, drawH);
+        drawW = Math.round(drawW * scale);
+        drawH = Math.round(drawH * scale);
+    }
+
+    pasteCanvas.width = drawW;
+    pasteCanvas.height = drawH;
     const ctx = pasteCanvas.getContext('2d');
-    ctx.drawImage(bitmap, 0, 0);
+    ctx.drawImage(bitmap, 0, 0, drawW, drawH);
     bitmap.close();
 
     hasSourceImage = true;
@@ -99,6 +115,15 @@ pasteCanvas.addEventListener('drop', async (e) => {
             break;
         }
     }
+});
+
+// --- ファイル選択（スマホのストレージ等）処理 ---
+fileInput.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (file) {
+        await setSourceImageFromFile(file);
+    }
+    e.target.value = ''; // 同じ画像をもう一度選び直せるようにリセット
 });
 
 // --- 3. カメラ撮影ボタン処理 ---
