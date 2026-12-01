@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OpenCV.js 特徴点マッチング＆位置合わせ</title>
+    <style>
+        body {
+            font-family: sans-serif;
+            max-width: 1100px;
+            margin: 0 auto;
+            padding: 16px;
+            background-color: #f9fafb;
+            color: #333;
+        }
+
+        h1 {
+            text-align: center;
+            font-size: 1.4rem;
+            margin-bottom: 12px;
+        }
+
+        /* ステータス表示バー */
+        #status {
+            text-align: center;
+            padding: 10px;
+            margin-bottom: 16px;
+            background: #eef2ff;
+            border: 1px solid #c7d2fe;
+            border-radius: 6px;
+            font-weight: bold;
+            font-size: 0.95rem;
+        }
+
+        /* 上段：左右2列のレイアウト */
+        .top-grid {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+            gap: 16px;
+            margin-bottom: 16px;
+        }
+
+        .panel {
+            background: #fff;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            padding: 12px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .panel-title {
+            font-weight: bold;
+            font-size: 0.95rem;
+            color: #444;
+        }
+
+        .sub-title {
+            font-size: 0.85rem;
+            color: #666;
+            margin-top: 6px;
+        }
+
+        /* すべてのvideoとcanvasが枠をはみ出さないようにする */
+        video,
+        canvas {
+            max-width: 100%;
+            height: auto;
+            border: 1px solid #ccc;
+            background-color: #fafafa;
+        }
+
+        #paste_canvas {
+            border: 2px dashed #ccc;
+            cursor: pointer;
+            outline: none;
+        }
+
+        #paste_canvas:focus {
+            border-color: #007bff;
+            background-color: #f8fbff;
+        }
+
+        #paste_canvas.is-dragover {
+            border-color: #28a745;
+            background-color: #f0fff4;
+        }
+
+        #snap {
+            padding: 10px 24px;
+            font-size: 1rem;
+            font-weight: bold;
+            color: #fff;
+            background-color: #007bff;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+        }
+
+        #snap:hover {
+            background-color: #0056b3;
+        }
+
+        .bottom-area {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+    </style>
+</head>
+
+<body>
+    <h1>特徴点比較 ＆ 画像位置合わせ</h1>
+    <div id="status">OpenCV.js を読み込み中...</div>
+
+    <!-- 上段：左（ソース側） / 右（カメラ側） -->
+    <div class="top-grid">
+        <!-- 1行目・左 -->
+        <div class="panel" style="justify-content: center;">
+            <div class="panel-title">① ソース画像（Ctrl+V または ドラッグ＆ドロップ）</div>
+            <canvas id="paste_canvas" tabindex="0" width="400" height="300"></canvas>
+        </div>
+
+        <!-- 1行目・右 -->
+        <div class="panel">
+            <div class="panel-title">② カメラ映像</div>
+            <video id="video" autoplay playsinline muted width="400"></video>
+            <button id="snap">撮影して比較する</button>
+
+            <div class="sub-title">▼ カメラで撮影した画像</div>
+            <canvas id="cam_canvas" width="400" height="300"></canvas>
+        </div>
+
+        <!-- 2行目・左（必ず右の特徴点と同じ高さに並ぶ！） -->
+        <div class="panel">
+            <div class="panel-title">▼ ソース画像から抽出した特徴点</div>
+            <canvas id="src_kp_canvas" width="400" height="300"></canvas>
+        </div>
+
+        <!-- 2行目・右（必ず左の特徴点と同じ高さに並ぶ！） -->
+        <div class="panel">
+            <div class="panel-title">▼ カメラ画像から抽出した特徴点</div>
+            <canvas id="cam_kp_canvas" width="400" height="300"></canvas>
+        </div>
+    </div>
+
+    <!-- 下段：比較（線つなぎ）＆ 位置合わせ結果 -->
+    <div class="bottom-area">
+        <div class="panel">
+            <div class="panel-title">③ 特徴点の比較（似ている点どうしを線でつなぐ）</div>
+            <canvas id="match_canvas" width="800" height="300"></canvas>
+        </div>
+
+        <div class="panel">
+            <div class="panel-title">④ 位置合わせ結果 ＆ 一致度比較（黒いほど一致 / 白いほど不一致）</div>
+            <div style="display: flex; gap: 16px; flex-wrap: wrap; justify-content: center;">
+                <div style="text-align: center;">
+                    <div class="sub-title">位置合わせ後（カラー）</div>
+                    <canvas id="aligned_canvas" width="400" height="300"></canvas>
+                </div>
+                <div style="text-align: center;">
+                    <div class="sub-title">一致比較（黒＝一致 / 白＝ズレ・違い）</div>
+                    <canvas id="diff_canvas" width="400" height="300"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- async を外して順番通りに読み込む -->
+    <script src="script/opencv.js"></script>
+    <script src="script/script.js"></script>
+</body>
+
+</html>

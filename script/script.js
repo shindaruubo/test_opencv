@@ -1,0 +1,342 @@
+// --- DOM要素の取得 ---
+const statusEl = document.getElementById('status');
+const video = document.getElementById('video');
+const snapBtn = document.getElementById('snap');
+
+const pasteCanvas = document.getElementById('paste_canvas');
+const srcKpCanvas = document.getElementById('src_kp_canvas');
+const camCanvas = document.getElementById('cam_canvas');
+const camKpCanvas = document.getElementById('cam_kp_canvas');
+const matchCanvas = document.getElementById('match_canvas');
+const alignedCanvas = document.getElementById('aligned_canvas');
+const diffCanvas = document.getElementById('diff_canvas');
+
+// それぞれの画像がセット済みかどうか
+let hasSourceImage = false;
+let hasCameraImage = false;
+
+// --- OpenCVの準備完了を管理 ---
+const cvReady = (async () => {
+    if (cv instanceof Promise) {
+        cv = await cv;
+    }
+    statusEl.textContent = '準備完了！ソース画像を貼り付けるか、カメラで撮影してください。';
+})();
+
+// --- カメラの起動 ---
+navigator.mediaDevices.getUserMedia({ video: true, audio: false })
+    .then((stream) => {
+        video.srcObject = stream;
+    })
+    .catch((err) => {
+        alert('カメラの起動に失敗しました: ' + err.message);
+    });
+
+// --- ソース側キャンバスの初期案内文 ---
+function drawPlaceholder() {
+    const ctx = pasteCanvas.getContext('2d');
+    ctx.clearRect(0, 0, pasteCanvas.width, pasteCanvas.height);
+    ctx.fillStyle = '#888';
+    ctx.font = '16px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    const centerX = pasteCanvas.width / 2;
+    const centerY = pasteCanvas.height / 2;
+    ctx.fillText('ここをクリックして Ctrl+V', centerX, centerY - 14);
+    ctx.fillText('または画像をドラッグ＆ドロップ', centerX, centerY + 14);
+}
+drawPlaceholder();
+
+// --- 画像Fileを pasteCanvas に描画する共通関数 ---
+async function setSourceImageFromFile(file) {
+    if (!file || !file.type.startsWith('image/')) return;
+
+    const bitmap = await createImageBitmap(file);
+    pasteCanvas.width = bitmap.width;
+    pasteCanvas.height = bitmap.height;
+    const ctx = pasteCanvas.getContext('2d');
+    ctx.drawImage(bitmap, 0, 0);
+    bitmap.close();
+
+    hasSourceImage = true;
+    await updateProcessing();
+}
+
+// --- 1. ペースト（Ctrl+V）処理 ---
+pasteCanvas.addEventListener('paste', async (e) => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+
+    for (const item of items) {
+        if (item.type.startsWith('image/')) {
+            await setSourceImageFromFile(item.getAsFile());
+            break;
+        }
+    }
+});
+
+// --- 2. ドラッグ＆ドロップ処理 ---
+pasteCanvas.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    pasteCanvas.classList.add('is-dragover');
+});
+
+pasteCanvas.addEventListener('dragleave', () => {
+    pasteCanvas.classList.remove('is-dragover');
+});
+
+pasteCanvas.addEventListener('drop', async (e) => {
+    e.preventDefault();
+    pasteCanvas.classList.remove('is-dragover');
+
+    const files = e.dataTransfer?.files;
+    if (!files || files.length === 0) return;
+
+    for (const file of files) {
+        if (file.type.startsWith('image/')) {
+            await setSourceImageFromFile(file);
+            break;
+        }
+    }
+});
+
+// --- 3. カメラ撮影ボタン処理 ---
+snapBtn.addEventListener('click', async () => {
+    if (!video.videoWidth) {
+        alert('カメラ映像がまだ準備できていません');
+        return;
+    }
+
+    camCanvas.width = video.videoWidth;
+    camCanvas.height = video.videoHeight;
+    const ctx = camCanvas.getContext('2d');
+    ctx.drawImage(video, 0, 0, camCanvas.width, camCanvas.height);
+
+    hasCameraImage = true;
+    await updateProcessing();
+});
+
+// =========================================================
+// OpenCVを使った画像処理（特徴点抽出・比較・位置合わせ）
+// =========================================================
+
+// 1枚のキャンバスから特徴点を抽出して描画する関数
+function detectAndDrawSingle(inputCanvas, outputKpCanvas) {
+    let rgba = null, rgb = null, gray = null, mask = null;
+    let kp = null, des = null, kpMat = null, orb = null;
+
+    try {
+        rgba = cv.imread(inputCanvas);
+        rgb = new cv.Mat();
+        gray = new cv.Mat();
+        mask = new cv.Mat();
+        kp = new cv.KeyPointVector();
+        des = new cv.Mat();
+        kpMat = new cv.Mat();
+
+        // drawKeypointsはRGB(3ch)が必要なため変換する
+        cv.cvtColor(rgba, rgb, cv.COLOR_RGBA2RGB);
+        cv.cvtColor(rgba, gray, cv.COLOR_RGBA2GRAY);
+
+        orb = new cv.ORB();
+        if (typeof orb.setMaxFeatures === 'function') {
+            orb.setMaxFeatures(1500); // 特徴点の上限数を増やす
+        }
+        orb.detectAndCompute(gray, mask, kp, des);
+
+        cv.drawKeypoints(rgb, kp, kpMat, new cv.Scalar(0, 255, 0, 255));
+        cv.imshow(outputKpCanvas, kpMat);
+
+        return kp.size();
+    } finally {
+        if (rgba) rgba.delete();
+        if (rgb) rgb.delete();
+        if (gray) gray.delete();
+        if (mask) mask.delete();
+        if (kp) kp.delete();
+        if (des) des.delete();
+        if (kpMat) kpMat.delete();
+        if (orb) orb.delete();
+    }
+}
+
+// 状況に応じて特徴点抽出や比較を実行するメイン処理
+async function updateProcessing() {
+    await cvReady;
+
+    // 片方しか画像がない場合は、ある方の特徴点だけ描画する
+    if (hasSourceImage && !hasCameraImage) {
+        const count = detectAndDrawSingle(pasteCanvas, srcKpCanvas);
+        statusEl.textContent = `ソース画像の特徴点を ${count}個 抽出しました。次はカメラで撮影してください。`;
+        return;
+    }
+    if (!hasSourceImage && hasCameraImage) {
+        const count = detectAndDrawSingle(camCanvas, camKpCanvas);
+        statusEl.textContent = `カメラ画像の特徴点を ${count}個 抽出しました。次はソース画像を貼り付けてください。`;
+        return;
+    }
+    if (!hasSourceImage && !hasCameraImage) return;
+
+    // 両方揃っている場合は、抽出・線つなぎ・位置合わせを一気に実行！
+    let srcRgba = null, srcRgb = null, srcGray = null, srcPadded = null;;
+    let camRgba = null, camRgb = null, camGray = null;
+    let mask = null, orb = null;
+    let srcKp = null, srcDes = null, srcKpMat = null;
+    let camKp = null, camDes = null, camKpMat = null;
+    let bf = null, matches = null, goodMatches = null, matchMat = null;
+    let matCamPts = null, matSrcPts = null, H = null, alignedMat = null;
+    let alignedGray = null, diffMat = null;
+
+    try {
+        // 1. 両画像の読み込み＆変換
+        srcRgba = cv.imread(pasteCanvas);
+        camRgba = cv.imread(camCanvas);
+
+        srcRgb = new cv.Mat();
+        srcGray = new cv.Mat();
+        camRgb = new cv.Mat();
+        camGray = new cv.Mat();
+
+        cv.cvtColor(srcRgba, srcRgb, cv.COLOR_RGBA2RGB);
+        cv.cvtColor(srcRgba, srcGray, cv.COLOR_RGBA2GRAY);
+        cv.cvtColor(camRgba, camRgb, cv.COLOR_RGBA2RGB);
+        cv.cvtColor(camRgba, camGray, cv.COLOR_RGBA2GRAY);
+
+        // 2. 特徴点抽出（ORB）
+        orb = new cv.ORB();
+        if (typeof orb.setMaxFeatures === 'function') {
+            orb.setMaxFeatures(1500);
+        }
+        mask = new cv.Mat();
+        srcKp = new cv.KeyPointVector();
+        srcDes = new cv.Mat();
+        camKp = new cv.KeyPointVector();
+        camDes = new cv.Mat();
+
+        orb.detectAndCompute(srcGray, mask, srcKp, srcDes);
+        orb.detectAndCompute(camGray, mask, camKp, camDes);
+
+        // それぞれの特徴点画像を描画
+        srcKpMat = new cv.Mat();
+        camKpMat = new cv.Mat();
+        const green = new cv.Scalar(0, 255, 0, 255);
+        cv.drawKeypoints(srcRgb, srcKp, srcKpMat, green);
+        cv.drawKeypoints(camRgb, camKp, camKpMat, green);
+        cv.imshow(srcKpCanvas, srcKpMat);
+        cv.imshow(camKpCanvas, camKpMat);
+
+        if (srcDes.rows === 0 || camDes.rows === 0) {
+            statusEl.textContent = '特徴点が十分に見つかりませんでした（もう少し模様のある画像でお試しください）。';
+            return;
+        }
+
+        // 3. 特徴点の比較（BFMatcher）
+        bf = new cv.BFMatcher(cv.NORM_HAMMING, true);
+        matches = new cv.DMatchVector();
+        bf.match(srcDes, camDes, matches);
+
+        // スコア（距離が小さい＝似ている順）に並び替えて上位だけ使う
+        const matchList = [];
+        for (let i = 0; i < matches.size(); i++) {
+            matchList.push(matches.get(i));
+        }
+        matchList.sort((a, b) => a.distance - b.distance);
+
+        const maxDrawCount = Math.min(40, matchList.length);
+        goodMatches = new cv.DMatchVector();
+        const ptsSrc = [];
+        const ptsCam = [];
+
+        for (let i = 0; i < maxDrawCount; i++) {
+            const m = matchList[i];
+            goodMatches.push_back(m);
+
+            const pSrc = srcKp.get(m.queryIdx).pt;
+            const pCam = camKp.get(m.trainIdx).pt;
+            ptsSrc.push(pSrc.x, pSrc.y);
+            ptsCam.push(pCam.x, pCam.y);
+        }
+
+        // 線つなぎ画像を描画（2枚の間に隙間を空ける）
+        const gap = 50; // ★ 隙間の幅（ピクセル）。好みで調整してください
+        const bottomPad = Math.max(0, camRgb.rows - srcRgb.rows);
+        srcPadded = new cv.Mat();
+        cv.copyMakeBorder(
+            srcRgb,
+            srcPadded,
+            0, bottomPad, 0, gap, // 上, 下, 左, 右 の余白
+            cv.BORDER_CONSTANT,
+            new cv.Scalar(240, 240, 240, 255) // 隙間の色（薄いグレー。白なら 255,255,255）
+        );
+        matchMat = new cv.Mat();
+        cv.drawMatches(srcPadded, srcKp, camRgb, camKp, goodMatches, matchMat, green);
+        cv.imshow(matchCanvas, matchMat);
+
+        // 4. 位置・回転・縮尺合わせ（ホモグラフィ変換）
+        if (maxDrawCount < 4) {
+            statusEl.textContent = `一致する点が少なすぎます（${maxDrawCount}点 / 最低4点必要）。`;
+            return;
+        }
+
+        // 「カメラの点 → ソースの点」へ合わせる変換行列を計算
+        matCamPts = cv.matFromArray(maxDrawCount, 1, cv.CV_32FC2, ptsCam);
+        matSrcPts = cv.matFromArray(maxDrawCount, 1, cv.CV_32FC2, ptsSrc);
+        H = cv.findHomography(matCamPts, matSrcPts, cv.RANSAC, 5.0);
+
+        if (H.empty()) {
+            statusEl.textContent = '特徴点は見つかりましたが、位置合わせの計算に失敗しました。';
+            return;
+        }
+
+        // カメラ画像をソース画像のサイズ・向き・縮尺に合わせて変形
+        alignedMat = new cv.Mat();
+        cv.warpPerspective(
+            camRgba,
+            alignedMat,
+            H,
+            new cv.Size(srcRgba.cols, srcRgba.rows)
+        );
+        cv.imshow(alignedCanvas, alignedMat);
+
+        // ★ 5. 一致度比較（差分画像：一致するほど黒、違うほど白くなる）
+        alignedGray = new cv.Mat();
+        diffMat = new cv.Mat();
+        cv.cvtColor(alignedMat, alignedGray, cv.COLOR_RGBA2GRAY);
+        cv.absdiff(srcGray, alignedGray, diffMat);
+        cv.imshow(diffCanvas, diffMat);
+
+        statusEl.textContent = `完了！ 特徴点(ソース:${srcKp.size()} / カメラ:${camKp.size()}) → 上位${maxDrawCount}点で位置合わせしました。`;
+
+    } catch (err) {
+        console.error(err);
+        statusEl.textContent = '画像処理中にエラーが発生しました（コンソールを確認してください）。';
+    } finally {
+        // メモリ解放（使ったOpenCVオブジェクトをすべて破棄）
+        if (srcRgba) srcRgba.delete();
+        if (srcRgb) srcRgb.delete();
+        if (srcPadded) srcPadded.delete();
+        if (srcGray) srcGray.delete();
+        if (camRgba) camRgba.delete();
+        if (camRgb) camRgb.delete();
+        if (camGray) camGray.delete();
+        if (mask) mask.delete();
+        if (orb) orb.delete();
+        if (srcKp) srcKp.delete();
+        if (srcDes) srcDes.delete();
+        if (srcKpMat) srcKpMat.delete();
+        if (camKp) camKp.delete();
+        if (camDes) camDes.delete();
+        if (camKpMat) camKpMat.delete();
+        if (bf) bf.delete();
+        if (matches) matches.delete();
+        if (goodMatches) goodMatches.delete();
+        if (matchMat) matchMat.delete();
+        if (matCamPts) matCamPts.delete();
+        if (matSrcPts) matSrcPts.delete();
+        if (H) H.delete();
+        if (alignedMat) alignedMat.delete();
+        if (alignedGray) alignedGray.delete();
+        if (diffMat) diffMat.delete();
+    }
+}
