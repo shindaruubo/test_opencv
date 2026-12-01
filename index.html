@@ -104,6 +104,21 @@
             background-color: #0056b3;
         }
 
+        .file-btn {
+            display: inline-block;
+            padding: 8px 18px;
+            font-size: 0.95rem;
+            font-weight: bold;
+            color: #fff;
+            background-color: #28a745;
+            border-radius: 6px;
+            cursor: pointer;
+        }
+
+        .file-btn:hover {
+            background-color: #218838;
+        }
+
         .bottom-area {
             display: flex;
             flex-direction: column;
@@ -120,7 +135,9 @@
     <div class="top-grid">
         <!-- 1行目・左 -->
         <div class="panel" style="justify-content: center;">
-            <div class="panel-title">① ソース画像（Ctrl+V または ドラッグ＆ドロップ）</div>
+            <div class="panel-title">① ソース画像（貼り付け / ドロップ / 選択）</div>
+            <label for="file_input" class="file-btn">📁 ストレージから画像を選択</label>
+            <input type="file" id="file_input" accept="image/*" style="display: none;">
             <canvas id="paste_canvas" tabindex="0" width="400" height="300"></canvas>
         </div>
 
