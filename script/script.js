@@ -25,17 +25,29 @@ const cvReady = (async () => {
     statusEl.textContent = '準備完了！ソース画像を貼り付けるか、カメラで撮影してください。';
 })();
 
-// --- カメラの起動 ---
-navigator.mediaDevices.getUserMedia({
-    video: { facingMode: { ideal: 'environment' } },
-    audio: false
-})
-    .then((stream) => {
+// --- カメラの起動（スマホは強制的に背面、PCは通常カメラ） ---
+async function startCamera() {
+    try {
+        // 1. まずスマホ向けに「絶対に背面カメラ」を指定して起動
+        const stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { exact: 'environment' } },
+            audio: false
+        });
         video.srcObject = stream;
-    })
-    .catch((err) => {
-        alert('カメラの起動に失敗しました: ' + err.message);
-    });
+    } catch (err) {
+        // 2. 背面カメラがないPC等で失敗したら、通常のカメラで起動
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({
+                video: true,
+                audio: false
+            });
+            video.srcObject = stream;
+        } catch (err2) {
+            alert('カメラの起動に失敗しました: ' + err2.message);
+        }
+    }
+}
+startCamera();
 
 // --- ソース側キャンバスの初期案内文 ---
 function drawPlaceholder() {
@@ -59,7 +71,7 @@ async function setSourceImageFromFile(file) {
 
     const bitmap = await createImageBitmap(file);
 
-    // スマホの超高画質写真で固まらないよう、長辺を最大800pxに抑える
+    // スマホの高画質写真で固まらないよう、長辺を最大800pxに抑える
     const maxSide = 800;
     let drawW = bitmap.width;
     let drawH = bitmap.height;
