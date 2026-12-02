@@ -30,6 +30,7 @@
     const pastedCanvas = document.getElementById('pastedCanvas');
     const judgeResultEl = document.getElementById('judgeResult');
     const scrollTopBtn = document.getElementById('scroll-top-btn');
+    const modeToggleBtn = document.getElementById('mode-toggle-btn');
 
     // =========================================================
     // 状態管理
@@ -39,6 +40,8 @@
     let isJsonReady = false;
     let debugflg = true; // true: PAD=40 + 白黒マスクあり / false: 余白なし
     let lastInputCanvas = null; // デバッグトグル時の再計算用
+    let currentStream = null; // カメラ停止用に保持
+    let currentMode = detectMobileDevice() ? 'mobile' : 'pc';
 
     // =========================================================
     // 初期化処理（OpenCV.js と ./features.json を並列で待機）
@@ -86,7 +89,9 @@
 
     const allReady = Promise.all([cvReady, jsonReady]).then(() => {
         if (isCvReady && isJsonReady) {
-            statusEl.textContent = '準備完了！カメラで撮影するか、画像を貼り付け/選択してください。';
+            statusEl.textContent = currentMode === 'mobile'
+                ? '準備完了！カメラで地図を撮影してください。'
+                : '準備完了！画像を貼り付け（Ctrl+V）または選択してください。';
         } else if (isCvReady && !isJsonReady) {
             statusEl.textContent = 'OpenCV準備完了（※features.json の読み込みに失敗しました）';
         }
@@ -99,8 +104,13 @@
     // カメラの起動（スマホは強制的に背面、PCは通常カメラ）
     // =========================================================
     async function startCamera() {
+        if (currentStream) return; // 既に起動済みなら何もしない
+        cameraMsgEl.style.display = 'none';
+        snapBtn.disabled = false;
+
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-            showCameraWarning('このブラウザ/環境ではカメラを利用できません（画像選択・貼り付けは利用可能です）。');
+            showCameraWarning('このブラウザ/環境ではカメラを利用できません（上部の切替ボタンから画像選択を使えます）。');
+            snapBtn.disabled = true;
             return;
         }
 
@@ -113,6 +123,7 @@
                 },
                 audio: false
             });
+            currentStream = stream;
             video.srcObject = stream;
         } catch (err) {
             try {
@@ -123,20 +134,65 @@
                     },
                     audio: false
                 });
+                currentStream = stream;
                 video.srcObject = stream;
             } catch (err2) {
-                showCameraWarning('カメラを起動できませんでした（' + err2.message + '）。画像選択や貼り付けをご利用ください。');
+                showCameraWarning('カメラを起動できませんでした（' + err2.message + '）。上のボタンで貼り付けモードに切替できます。');
                 snapBtn.disabled = true;
             }
         }
     }
+
+    // 初期表示モードを適用（スマホならカメラ起動、PCならペースト画面のみ）
+    applyMode(currentMode);
 
     function showCameraWarning(msg) {
         cameraMsgEl.textContent = msg;
         cameraMsgEl.style.display = 'block';
     }
 
-    startCamera();
+    function detectMobileDevice() {
+        if (navigator.userAgentData && typeof navigator.userAgentData.mobile === 'boolean') {
+            return navigator.userAgentData.mobile;
+        }
+        const ua = navigator.userAgent || '';
+        const isTouchMac = navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1; // iPadOS対策
+        return /iPhone|iPad|iPod|Android/i.test(ua) || isTouchMac;
+    }
+
+    function stopCamera() {
+        if (currentStream) {
+            currentStream.getTracks().forEach((track) => track.stop());
+            currentStream = null;
+        }
+        video.srcObject = null;
+    }
+
+    async function applyMode(mode) {
+        currentMode = mode;
+        document.body.classList.remove('mode-mobile', 'mode-pc');
+        document.body.classList.add(mode === 'mobile' ? 'mode-mobile' : 'mode-pc');
+
+        if (mode === 'mobile') {
+            if (modeToggleBtn) modeToggleBtn.textContent = '📋 PC用（貼り付け）に切替';
+            await startCamera();
+            if (isCvReady && isJsonReady) {
+                statusEl.textContent = '準備完了！カメラで地図を撮影してください。';
+            }
+        } else {
+            if (modeToggleBtn) modeToggleBtn.textContent = '📷 スマホ用（カメラ）に切替';
+            stopCamera();
+            if (isCvReady && isJsonReady) {
+                statusEl.textContent = '準備完了！画像を貼り付け（Ctrl+V）または選択してください。';
+            }
+        }
+    }
+
+    if (modeToggleBtn) {
+        modeToggleBtn.addEventListener('click', () => {
+            applyMode(currentMode === 'mobile' ? 'pc' : 'mobile');
+        });
+    }
 
     // =========================================================
     // ソース側キャンバスの初期案内文
