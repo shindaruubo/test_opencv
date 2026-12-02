@@ -115,9 +115,11 @@
         }
 
         #video {
-            width: 100%;
-            max-height: 60vh;
-            object-fit: contain;
+            display: block;
+            width: min(100%, 480px, calc(60vh * 400 / 350));
+            aspect-ratio: 400 / 350;
+            height: auto;
+            object-fit: cover;
             border: 1px solid #ccc;
             border-radius: 6px;
             background-color: #111;
