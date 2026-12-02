@@ -13,6 +13,7 @@ const diffCanvas = document.getElementById('diff_canvas');
 
 const fileInput = document.getElementById('file_input');
 const dhashResultEl = document.getElementById('dhash-result');
+const scrollTopBtn = document.getElementById('scroll-top-btn');
 
 // それぞれの画像がセット済みかどうか
 let hasSourceImage = false;
@@ -103,6 +104,9 @@ pasteCanvas.addEventListener('paste', async (e) => {
             break;
         }
     }
+
+    // ソース・カメラ両方揃っていて比較が終わったら、結果エリア（ページ最下部）へ自動移動
+    scrollBottom();
 });
 
 // --- 2. ドラッグ＆ドロップ処理 ---
@@ -128,6 +132,9 @@ pasteCanvas.addEventListener('drop', async (e) => {
             break;
         }
     }
+
+    // ソース・カメラ両方揃っていて比較が終わったら、結果エリア（ページ最下部）へ自動移動
+    scrollBottom();
 });
 
 // --- ファイル選択（スマホのストレージ等）処理 ---
@@ -137,6 +144,9 @@ fileInput.addEventListener('change', async (e) => {
         await setSourceImageFromFile(file);
     }
     e.target.value = ''; // 同じ画像をもう一度選び直せるようにリセット
+
+    // ソース・カメラ両方揃っていて比較が終わったら、結果エリア（ページ最下部）へ自動移動
+    scrollBottom();
 });
 
 // --- 3. カメラ撮影ボタン処理 ---
@@ -153,8 +163,32 @@ snapBtn.addEventListener('click', async () => {
 
     hasCameraImage = true;
     await updateProcessing();
+
+    // ソース・カメラ両方揃っていて比較が終わったら、結果エリア（ページ最下部）へ自動移動
+    scrollBottom();
 });
 
+// --- ページ最上部に戻るボタン処理 ---
+if (scrollTopBtn) {
+    scrollTopBtn.addEventListener('click', () => {
+        window.scrollTo({
+            top: 0,
+            behavior: 'smooth'
+        });
+    });
+}
+
+function scrollBottom() {
+    // ソース画像も揃っていて比較が終わったら、結果エリア（ページ最下部）へ自動移動
+    if (hasSourceImage && hasCameraImage) {
+        requestAnimationFrame(() => {
+            window.scrollTo({
+                top: document.documentElement.scrollHeight,
+                behavior: 'smooth'
+            });
+        });
+    }
+}
 // =========================================================
 // OpenCVを使った画像処理（特徴点抽出・比較・位置合わせ）
 // =========================================================
