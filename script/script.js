@@ -3,7 +3,7 @@
     // 設定パラメータ（debug.js / check.js 基準）
     // =========================================================
     const FEATURES_JSON_URL = './features.json';
-    const MAX_INPUT_SIDE = 800;     // 入力画像（カメラ含む）の長辺上限px
+    const MAX_INPUT_SIDE = 450;     // 入力画像（カメラ含む）の長辺上限px
     const TARGET_CAM_ASPECT = 400 / 350;    // カメラ撮影の縦横比（プレビューと合わせる）
     const INPUT_MAX_FEATURES = 1000; // 入力側から抽出するORB点数（背景の映り込み対策で多めに設定。check.js完全一致なら500）
     const PAD = 40;                 // ORBの端31px無視対策の余白
