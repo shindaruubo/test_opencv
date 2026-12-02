@@ -4,6 +4,7 @@
     // =========================================================
     const FEATURES_JSON_URL = './features.json';
     const MAX_INPUT_SIDE = 800;     // 入力画像（カメラ含む）の長辺上限px
+    const TARGET_CAM_ASPECT = 400 / 350;    // カメラ撮影の縦横比（プレビューと合わせる）
     const INPUT_MAX_FEATURES = 1000; // 入力側から抽出するORB点数（背景の映り込み対策で多めに設定。check.js完全一致なら500）
     const PAD = 40;                 // ORBの端31px無視対策の余白
     const PAD_COLOR = '#000000';
@@ -175,6 +176,43 @@
         return canvas;
     }
 
+    // プレビュー（object-fit: cover）と同じ範囲を中央トリミングしてキャンバス化
+    function createCroppedVideoCanvas(videoEl, targetAspect) {
+        const vw = videoEl.videoWidth;
+        const vh = videoEl.videoHeight;
+        const videoAspect = vw / vh;
+
+        let sx = 0;
+        let sy = 0;
+        let sw = vw;
+        let sh = vh;
+
+        if (videoAspect > targetAspect) {
+            // 映像のほうが横長（PCなど）→ 左右を中央基準でカット
+            sw = vh * targetAspect;
+            sx = (vw - sw) / 2;
+        } else if (videoAspect < targetAspect) {
+            // 映像のほうが縦長（スマホ縦持ちなど）→ 上下を中央基準でカット
+            sh = vw / targetAspect;
+            sy = (vh - sh) / 2;
+        }
+
+        let drawW = Math.round(sw);
+        let drawH = Math.round(sh);
+        if (Math.max(drawW, drawH) > MAX_INPUT_SIDE) {
+            const scale = MAX_INPUT_SIDE / Math.max(drawW, drawH);
+            drawW = Math.round(drawW * scale);
+            drawH = Math.round(drawH * scale);
+        }
+
+        const canvas = document.createElement('canvas');
+        canvas.width = drawW;
+        canvas.height = drawH;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(videoEl, sx, sy, sw, sh, 0, 0, drawW, drawH);
+        return canvas;
+    }
+
     // ファイル/Blobから判定を実行
     async function handleInputFile(file) {
         if (!file || !file.type.startsWith('image/')) return;
@@ -209,7 +247,7 @@
             return;
         }
 
-        const resizedCanvas = createResizedCanvas(video, video.videoWidth, video.videoHeight);
+        const resizedCanvas = createCroppedVideoCanvas(video, TARGET_CAM_ASPECT);
         lastInputCanvas = resizedCanvas;
         await judgeFromCanvas(resizedCanvas);
         scrollToResult();
