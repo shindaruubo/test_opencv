@@ -12,6 +12,7 @@ const alignedCanvas = document.getElementById('aligned_canvas');
 const diffCanvas = document.getElementById('diff_canvas');
 
 const fileInput = document.getElementById('file_input');
+const dhashResultEl = document.getElementById('dhash-result');
 
 // それぞれの画像がセット済みかどうか
 let hasSourceImage = false;
@@ -202,6 +203,9 @@ function detectAndDrawSingle(inputCanvas, outputKpCanvas) {
 async function updateProcessing() {
     await cvReady;
 
+    // 計算前にいったん表示をリセットしておく
+    dhashResultEl.textContent = 'dHash一致率: -- %';
+
     // 片方しか画像がない場合は、ある方の特徴点だけ描画する
     if (hasSourceImage && !hasCameraImage) {
         const count = detectAndDrawSingle(pasteCanvas, srcKpCanvas);
@@ -343,6 +347,11 @@ async function updateProcessing() {
         cv.absdiff(srcGray, alignedGray, diffMat);
         cv.imshow(diffCanvas, diffMat);
 
+        // ★ 6. dHash一致率の計算＆表示
+        const dhashRes = calcDHashSimilarity(pasteCanvas, alignedCanvas);
+        dhashResultEl.textContent =
+            `dHash一致率: ${dhashRes.similarity}% (ハミング距離: ${dhashRes.hammingDistance}/64)`;
+
         statusEl.textContent = `完了！ 特徴点(ソース:${srcKp.size()} / カメラ:${camKp.size()}) → 上位${maxDrawCount}点で位置合わせしました。`;
 
     } catch (err) {
@@ -376,4 +385,57 @@ async function updateProcessing() {
         if (alignedGray) alignedGray.delete();
         if (diffMat) diffMat.delete();
     }
+}
+
+// Canvasから64bitのdHash（0と1の64文字の文字列）を生成する関数
+function computeDHash(canvas) {
+    const width = 9;
+    const height = 8;
+
+    // 9x8 に縮小してピクセルを取得
+    const tempCanvas = document.createElement('canvas');
+    tempCanvas.width = width;
+    tempCanvas.height = height;
+    const ctx = tempCanvas.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(canvas, 0, 0, width, height);
+
+    const imgData = ctx.getImageData(0, 0, width, height).data;
+
+    // 各ピクセルをグレースケール値に変換
+    const gray = [];
+    for (let i = 0; i < imgData.length; i += 4) {
+        // 輝度計算 (0.299R + 0.587G + 0.114B)
+        const lum = 0.299 * imgData[i] + 0.587 * imgData[i + 1] + 0.114 * imgData[i + 2];
+        gray.push(lum);
+    }
+
+    // 横に隣り合うピクセルを比較して64bitハッシュを作成
+    let hash = '';
+    for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width - 1; x++) {
+            const left = gray[y * width + x];
+            const right = gray[y * width + (x + 1)];
+            hash += left > right ? '1' : '0';
+        }
+    }
+    return hash;
+}
+
+// 2つのCanvasのdHash一致率（%）を計算して返す関数
+function calcDHashSimilarity(canvas1, canvas2) {
+    const hash1 = computeDHash(canvas1);
+    const hash2 = computeDHash(canvas2);
+
+    let diffCount = 0;
+    for (let i = 0; i < hash1.length; i++) {
+        if (hash1[i] !== hash2[i]) {
+            diffCount++;
+        }
+    }
+
+    const similarity = ((64 - diffCount) / 64) * 100;
+    return {
+        similarity: similarity.toFixed(1), // 例: "92.2"
+        hammingDistance: diffCount         // 異なるビット数 (0〜64)
+    };
 }
