@@ -15,9 +15,13 @@ const fileInput = document.getElementById('file_input');
 const dhashResultEl = document.getElementById('dhash-result');
 const scrollTopBtn = document.getElementById('scroll-top-btn');
 
+const debugBtn = document.getElementById('debug-btn');
+
 // それぞれの画像がセット済みかどうか
 let hasSourceImage = false;
 let hasCameraImage = false;
+let debugflg = true;
+let lastSourceFile = null;
 
 // --- OpenCVの準備完了を管理 ---
 const cvReady = (async () => {
@@ -71,6 +75,8 @@ drawPlaceholder();
 async function setSourceImageFromFile(file) {
     if (!file || !file.type.startsWith('image/')) return;
 
+    lastSourceFile = file;
+
     const bitmap = await createImageBitmap(file);
 
     // スマホの高画質写真で固まらないよう、長辺を最大800pxに抑える
@@ -83,11 +89,25 @@ async function setSourceImageFromFile(file) {
         drawH = Math.round(drawH * scale);
     }
 
-    pasteCanvas.width = drawW;
-    pasteCanvas.height = drawH;
-    const ctx = pasteCanvas.getContext('2d');
-    ctx.drawImage(bitmap, 0, 0, drawW, drawH);
-    bitmap.close();
+
+    if (!debugflg) {
+        // 通常モード
+        pasteCanvas.width = drawW;
+        pasteCanvas.height = drawH;
+        const ctx = pasteCanvas.getContext('2d');
+        ctx.drawImage(bitmap, 0, 0, drawW, drawH);
+        bitmap.close();
+    } else {
+        // デバッグ余白追加
+        const pad = 40; // 上下左右に40pxの余白を足す
+        pasteCanvas.width = drawW + pad * 2;
+        pasteCanvas.height = drawH + pad * 2;
+        const ctx = pasteCanvas.getContext('2d');
+        ctx.fillStyle = '#e5e7eb'; // 薄いグレーで塗りつぶす
+        ctx.fillRect(0, 0, pasteCanvas.width, pasteCanvas.height);
+        ctx.drawImage(bitmap, pad, pad, drawW, drawH);
+        bitmap.close();
+    }
 
     hasSourceImage = true;
     await updateProcessing();
@@ -167,6 +187,32 @@ snapBtn.addEventListener('click', async () => {
     // ソース・カメラ両方揃っていて比較が終わったら、結果エリア（ページ最下部）へ自動移動
     scrollBottom();
 });
+
+// --- デバッグボタンの見た目（ON/OFF）を更新する関数 ---
+function updateDebugBtnUI() {
+    if (!debugBtn) return;
+    if (debugflg) {
+        debugBtn.textContent = '🛠 外枠の余白デバッグ：ON（40px余白あり）';
+        debugBtn.classList.add('is-on');
+    } else {
+        debugBtn.textContent = '🛠 外枠の余白デバッグ：OFF（余白なし）';
+        debugBtn.classList.remove('is-on');
+    }
+}
+updateDebugBtnUI();
+
+// --- デバッグの ON/OFF ボタン ---
+if (debugBtn) {
+    debugBtn.addEventListener('click', async () => {
+        debugflg = !debugflg; // ONとOFFを反転（タイプミスも解消）
+        updateDebugBtnUI();
+
+        // すでにソース画像があれば、そのまま余白あり/なしを再描画して比較し直す
+        if (lastSourceFile) {
+            await setSourceImageFromFile(lastSourceFile);
+        }
+    });
+}
 
 // --- ページ最上部に戻るボタン処理 ---
 if (scrollTopBtn) {
