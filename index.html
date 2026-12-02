@@ -104,6 +104,25 @@
             background-color: #0056b3;
         }
 
+        #scroll-top-btn {
+            width: 100%;
+            max-width: 400px;
+            margin: 16px auto 24px;
+            display: block;
+            padding: 14px 20px;
+            font-size: 1rem;
+            font-weight: bold;
+            color: #fff;
+            background-color: #6c757d;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+
+        #scroll-top-btn:hover {
+            background-color: #5a6268;
+        }
+
         .file-btn {
             display: inline-block;
             padding: 8px 18px;
@@ -188,11 +207,9 @@
                 dHash一致率: -- %
             </div>
         </div>
-
-
     </div>
 
-
+    <button id="scroll-top-btn" type="button">⬆ 一番上に戻る（もう1回試す）</button>
 
     <!-- async を外して順番通りに読み込む -->
     <script src="script/opencv.js"></script>
