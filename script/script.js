@@ -428,7 +428,8 @@ async function updateProcessing() {
         cv.imshow(diffCanvas, diffMat);
 
         // ★ 6. dHash一致率の計算＆表示
-        const dhashRes = calcDHashSimilarity(pasteCanvas, alignedCanvas);
+        const cropPad = debugflg ? 40 : 0;
+        const dhashRes = calcDHashSimilarity(pasteCanvas, alignedCanvas, cropPad);
         dhashResultEl.textContent =
             `dHash一致率: ${dhashRes.similarity}% (ハミング距離: ${dhashRes.hammingDistance}/64)`;
 
@@ -468,16 +469,26 @@ async function updateProcessing() {
 }
 
 // Canvasから64bitのdHash（0と1の64文字の文字列）を生成する関数
-function computeDHash(canvas) {
+function computeDHash(canvas, cropPad = 0) {
     const width = 9;
     const height = 8;
 
-    // 9x8 に縮小してピクセルを取得
+    const sx = cropPad;
+    const sy = cropPad;
+    const sw = canvas.width - cropPad * 2;
+    const sh = canvas.height - cropPad * 2;
+
+    // 9x8 に縮小してピクセルを取得（余白がある場合は内側だけ切り抜く）
     const tempCanvas = document.createElement('canvas');
     tempCanvas.width = width;
     tempCanvas.height = height;
     const ctx = tempCanvas.getContext('2d', { willReadFrequently: true });
-    ctx.drawImage(canvas, 0, 0, width, height);
+
+    if (sw > 0 && sh > 0) {
+        ctx.drawImage(canvas, sx, sy, sw, sh, 0, 0, width, height);
+    } else {
+        ctx.drawImage(canvas, 0, 0, width, height);
+    }
 
     const imgData = ctx.getImageData(0, 0, width, height).data;
 
@@ -502,9 +513,9 @@ function computeDHash(canvas) {
 }
 
 // 2つのCanvasのdHash一致率（%）を計算して返す関数
-function calcDHashSimilarity(canvas1, canvas2) {
-    const hash1 = computeDHash(canvas1);
-    const hash2 = computeDHash(canvas2);
+function calcDHashSimilarity(canvas1, canvas2, cropPad = 0) {
+    const hash1 = computeDHash(canvas1, cropPad);
+    const hash2 = computeDHash(canvas2, cropPad);
 
     let diffCount = 0;
     for (let i = 0; i < hash1.length; i++) {
