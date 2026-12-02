@@ -4,28 +4,32 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>OpenCV.js 特徴点マッチング＆位置合わせ</title>
+    <title>OpenCV.js カメラ撮影 × 事前JSON高速マッチング</title>
     <style>
+        * {
+            box-sizing: border-box;
+        }
+
         body {
             font-family: sans-serif;
             max-width: 1100px;
             margin: 0 auto;
-            padding: 16px;
-            background-color: #f9fafb;
+            padding: 14px;
+            background-color: #f5f7fa;
             color: #333;
         }
 
         h1 {
             text-align: center;
-            font-size: 1.4rem;
-            margin-bottom: 12px;
+            font-size: 1.35rem;
+            margin: 0 0 12px;
         }
 
         /* ステータス表示バー */
         #status {
             text-align: center;
-            padding: 10px;
-            margin-bottom: 16px;
+            padding: 10px 12px;
+            margin-bottom: 8px;
             background: #eef2ff;
             border: 1px solid #c7d2fe;
             border-radius: 6px;
@@ -33,39 +37,92 @@
             font-size: 0.95rem;
         }
 
-        /* 上段：左右2列のレイアウト */
+        #json-status {
+            text-align: center;
+            font-size: 0.85rem;
+            color: #555;
+            margin-bottom: 12px;
+        }
+
+        #debug-btn {
+            display: block;
+            margin: 0 auto 14px;
+            padding: 10px 16px;
+            font-size: 0.9rem;
+            font-weight: bold;
+            color: #fff;
+            background-color: #6c757d;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+        }
+
+        #debug-btn.is-on {
+            background-color: #0d6efd;
+        }
+
+        /* 上段：入力エリア（PCは2列、スマホ768px以下は1列） */
         .top-grid {
             display: grid;
             grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
             gap: 16px;
+            margin-bottom: 20px;
+        }
+
+        /* 下段：結果エリア */
+        .result-grid {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+            gap: 16px;
             margin-bottom: 16px;
+        }
+
+        @media (max-width: 768px) {
+
+            .top-grid,
+            .result-grid {
+                grid-template-columns: 1fr;
+            }
         }
 
         .panel {
             background: #fff;
             border: 1px solid #ddd;
             border-radius: 8px;
-            padding: 12px;
+            padding: 14px;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
             display: flex;
             flex-direction: column;
             align-items: center;
             gap: 10px;
         }
 
+        .panel-stretch {
+            align-items: stretch;
+        }
+
         .panel-title {
             font-weight: bold;
-            font-size: 0.95rem;
-            color: #444;
+            font-size: 1rem;
+            color: #333;
+            text-align: center;
         }
 
-        .sub-title {
-            font-size: 0.85rem;
+        .sub-note {
+            font-size: 0.82rem;
             color: #666;
-            margin-top: 6px;
+            text-align: center;
         }
 
-        /* すべてのvideoとcanvasが枠をはみ出さないようにする */
-        video,
+        #video {
+            width: 100%;
+            max-height: 60vh;
+            object-fit: contain;
+            border: 1px solid #ccc;
+            border-radius: 6px;
+            background-color: #111;
+        }
+
         canvas {
             max-width: 100%;
             height: auto;
@@ -74,14 +131,17 @@
         }
 
         #paste_canvas {
-            border: 2px dashed #ccc;
+            border: 2px dashed #0078d4;
+            border-radius: 6px;
             cursor: pointer;
             outline: none;
+            width: 100%;
+            max-width: 400px;
         }
 
         #paste_canvas:focus {
-            border-color: #007bff;
-            background-color: #f8fbff;
+            border-color: #0056b3;
+            background-color: #f0f7ff;
         }
 
         #paste_canvas.is-dragover {
@@ -89,14 +149,17 @@
             background-color: #f0fff4;
         }
 
+        /* タップしやすい大きめボタン */
         #snap {
-            padding: 10px 24px;
-            font-size: 1rem;
+            width: 100%;
+            max-width: 400px;
+            padding: 14px 20px;
+            font-size: 1.05rem;
             font-weight: bold;
             color: #fff;
             background-color: #007bff;
             border: none;
-            border-radius: 6px;
+            border-radius: 8px;
             cursor: pointer;
         }
 
@@ -104,10 +167,87 @@
             background-color: #0056b3;
         }
 
+        #snap:disabled {
+            background-color: #9ec5fe;
+            cursor: not-allowed;
+        }
+
+        .file-btn {
+            display: inline-block;
+            width: 100%;
+            max-width: 400px;
+            text-align: center;
+            padding: 12px 18px;
+            font-size: 0.95rem;
+            font-weight: bold;
+            color: #fff;
+            background-color: #28a745;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+
+        .file-btn:hover {
+            background-color: #218838;
+        }
+
+        #camera-msg {
+            font-size: 0.85rem;
+            color: #c62828;
+            text-align: center;
+            display: none;
+        }
+
+        /* 判定結果スタイル（check.html踏襲） */
+        .best-match {
+            padding: 14px;
+            background-color: #e8f5e9;
+            border-left: 5px solid #2e7d32;
+            border-radius: 4px;
+            margin-bottom: 14px;
+            font-size: 1rem;
+        }
+
+        .no-match {
+            padding: 14px;
+            background-color: #fff3e0;
+            border-left: 5px solid #ef6c00;
+            border-radius: 4px;
+            margin-bottom: 14px;
+        }
+
+        .table-wrap {
+            width: 100%;
+            overflow-x: auto;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.88rem;
+        }
+
+        th,
+        td {
+            padding: 8px 6px;
+            border-bottom: 1px solid #eee;
+            text-align: left;
+            vertical-align: middle;
+        }
+
+        th {
+            background-color: #fafafa;
+            white-space: nowrap;
+        }
+
+        .rank-1 {
+            font-weight: bold;
+            background-color: #f1f8e9;
+        }
+
         #scroll-top-btn {
             width: 100%;
             max-width: 400px;
-            margin: 16px auto 24px;
+            margin: 12px auto 24px;
             display: block;
             padding: 14px 20px;
             font-size: 1rem;
@@ -122,120 +262,60 @@
         #scroll-top-btn:hover {
             background-color: #5a6268;
         }
-
-        #debug-btn {
-            display: block;
-            margin: 0 auto 16px;
-            padding: 10px 18px;
-            font-size: 0.95rem;
-            font-weight: bold;
-            color: #fff;
-            background-color: #6c757d;
-            /* OFFのとき：グレー */
-            border: none;
-            border-radius: 6px;
-            cursor: pointer;
-        }
-
-        #debug-btn.is-on {
-            background-color: #0d6efd;
-            /* ONのとき：青 */
-        }
-
-        .file-btn {
-            display: inline-block;
-            padding: 8px 18px;
-            font-size: 0.95rem;
-            font-weight: bold;
-            color: #fff;
-            background-color: #28a745;
-            border-radius: 6px;
-            cursor: pointer;
-        }
-
-        .file-btn:hover {
-            background-color: #218838;
-        }
-
-        .bottom-area {
-            display: flex;
-            flex-direction: column;
-            gap: 16px;
-        }
     </style>
 </head>
 
 <body>
-    <h1>特徴点比較 ＆ 画像位置合わせ</h1>
-    <div id="status">OpenCV.js を読み込み中...</div>
+    <h1>宝の地図 画像判定（ORB × 事前JSON）</h1>
+    <div id="status">OpenCV.js と features.json を読み込み中...</div>
+    <div id="json-status">参照データ確認中...</div>
 
-    <button id="debug-btn" type="button"> 特徴点抽出時に外枠に余白を追加するデバッグ機能 ON/OFF トグルボタン）</button>
+    <button id="debug-btn" type="button"></button>
 
-    <!-- 上段：左（ソース側） / 右（カメラ側） -->
+    <!-- 上段：カメラ撮影 / 画像ファイル・コピペ入力 -->
     <div class="top-grid">
-        <!-- 1行目・左 -->
-        <div class="panel" style="justify-content: center;">
-            <div class="panel-title">① ソース画像（貼り付け / ドロップ / 選択）</div>
+        <!-- カメラ側 -->
+        <div class="panel">
+            <div class="panel-title">① カメラで撮影して判定</div>
+            <video id="video" autoplay playsinline muted></video>
+            <div id="camera-msg"></div>
+            <button id="snap" type="button">📷 撮影して判定する</button>
+        </div>
+
+        <!-- ファイル選択・コピペ・D&D側 -->
+        <div class="panel">
+            <div class="panel-title">② 画像を貼り付け / ドロップ / 選択</div>
             <label for="file_input" class="file-btn">📁 ストレージから画像を選択</label>
             <input type="file" id="file_input" accept="image/*" style="display: none;">
-            <canvas id="paste_canvas" tabindex="0" width="400" height="300"></canvas>
-        </div>
-
-        <!-- 1行目・右 -->
-        <div class="panel">
-            <div class="panel-title">② カメラ映像</div>
-            <video id="video" autoplay playsinline muted width="400"></video>
-            <button id="snap">撮影して比較する</button>
-
-            <div class="sub-title">▼ カメラで撮影した画像</div>
-            <canvas id="cam_canvas" width="400" height="300"></canvas>
-        </div>
-
-        <!-- 2行目・左（必ず右の特徴点と同じ高さに並ぶ！） -->
-        <div class="panel">
-            <div class="panel-title">▼ ソース画像から抽出した特徴点</div>
-            <canvas id="src_kp_canvas" width="400" height="300"></canvas>
-        </div>
-
-        <!-- 2行目・右（必ず左の特徴点と同じ高さに並ぶ！） -->
-        <div class="panel">
-            <div class="panel-title">▼ カメラ画像から抽出した特徴点</div>
-            <canvas id="cam_kp_canvas" width="400" height="300"></canvas>
+            <canvas id="paste_canvas" tabindex="0" width="400" height="260"></canvas>
+            <div class="sub-note">ページ上のどこでも Ctrl+V / Cmd+V で貼り付けできます</div>
         </div>
     </div>
 
-    <!-- 下段：比較（線つなぎ）＆ 位置合わせ結果 -->
-    <div class="bottom-area">
+    <!-- 下段：判定結果エリア（自動スクロール先） -->
+    <div id="result-area" class="result-grid">
         <div class="panel">
-            <div class="panel-title">③ 特徴点の比較（似ている点どうしを線でつなぐ）</div>
-            <canvas id="match_canvas" width="800" height="300"></canvas>
+            <div class="panel-title">判定画像の特徴点</div>
+            <div id="pastedMeta" class="sub-note">カメラ撮影または画像入力を行うと解析されます</div>
+            <canvas id="pastedCanvas" width="400" height="300"></canvas>
+            <div class="sub-note">
+                ※緑＝検出した特徴点 ／ 赤丸＝1位と一致した点 ／ 赤点線＝余白除いた範囲
+            </div>
         </div>
 
-        <div class="panel">
-            <div class="panel-title">④ 位置合わせ結果 ＆ 一致度比較（黒いほど一致 / 白いほど不一致）</div>
-            <div style="display: flex; gap: 16px; flex-wrap: wrap; justify-content: center;">
-                <div style="text-align: center;">
-                    <div class="sub-title">位置合わせ後（カラー）</div>
-                    <canvas id="aligned_canvas" width="400" height="300"></canvas>
-                </div>
-                <div style="text-align: center;">
-                    <div class="sub-title">一致比較（黒＝一致 / 白＝ズレ・違い）</div>
-                    <canvas id="diff_canvas" width="400" height="300"></canvas>
-                </div>
-            </div>
-
-            <div id="dhash-result" style="margin-top: 16px; font-size: 1.2rem; font-weight: bold;">
-                dHash一致率: -- %
+        <div class="panel panel-stretch">
+            <div class="panel-title">判定結果（一致数ランキング）</div>
+            <div id="judgeResult" style="color: #666; font-size: 0.95rem;">
+                カメラで撮影するか、画像を読み込むとここにランキングが表示されます。
             </div>
         </div>
     </div>
 
     <button id="scroll-top-btn" type="button">⬆ 一番上に戻る（もう1回試す）</button>
 
-    <!-- async を外して順番通りに読み込む -->
+    <!-- async を外して順番通りに読み込む（iOS Safari / GitHub Pagesキャッシュ対策） -->
     <script src="script/opencv.js"></script>
     <script>
-        // 開発用：開くたびに現在時刻を付けてキャッシュを強制回避する
         const s = document.createElement('script');
         s.src = 'script/script.js?t=' + Date.now();
         document.body.appendChild(s);
