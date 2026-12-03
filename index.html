@@ -154,15 +154,55 @@
             text-align: center;
         }
 
+        /* カメラプレビュー全体枠（正方形にして上下左右に少し余白を持たせる） */
+        .camera-stage {
+            position: relative;
+            width: min(100%, 440px, 55vh);
+            aspect-ratio: 1 / 1;
+            overflow: hidden;
+            border: 1px solid #ccc;
+            border-radius: 8px;
+            background-color: #111;
+        }
+
         #video {
             display: block;
-            width: min(100%, 480px, calc(60vh * 400 / 350));
-            aspect-ratio: 400 / 350;
-            height: auto;
+            width: 100%;
+            height: 100%;
             object-fit: cover;
-            border: 1px solid #ccc;
-            border-radius: 6px;
-            background-color: #111;
+            border: none;
+        }
+
+        /* ガイド枠オーバーレイ */
+        .guide-overlay {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            pointer-events: none;
+        }
+
+        /* 緑のガイド枠（400:350比率）＋ 外側を暗くするマスク */
+        #guide-box {
+            position: relative;
+            width: 84%;
+            aspect-ratio: 400 / 350;
+            border: 2px solid #22c55e;
+            border-radius: 4px;
+            box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.55);
+        }
+
+        .guide-label {
+            position: absolute;
+            top: -24px;
+            left: 50%;
+            transform: translateX(-50%);
+            white-space: nowrap;
+            font-size: 0.78rem;
+            font-weight: bold;
+            color: #86efac;
+            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
         }
 
         canvas {
@@ -322,7 +362,14 @@
         <!-- カメラ側 -->
         <div id="camera-panel" class="panel">
             <div class="panel-title">① カメラで撮影して判定</div>
-            <video id="video" autoplay playsinline muted></video>
+            <div class="camera-stage">
+                <video id="video" autoplay playsinline muted></video>
+                <div class="guide-overlay">
+                    <div id="guide-box">
+                        <span class="guide-label">緑枠の中に地図を合わせて撮影</span>
+                    </div>
+                </div>
+            </div>
             <div id="camera-msg"></div>
             <button id="snap" type="button">📷 撮影して判定する</button>
         </div>
