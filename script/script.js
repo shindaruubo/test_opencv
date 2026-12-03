@@ -167,7 +167,39 @@
             currentStream = null;
         }
         video.srcObject = null;
+        video.style.width = '';
+        video.style.height = '';
     }
+
+    // スクロール後に object-fit:cover が崩れる対策
+    // video要素自体の縦横比をカメラ映像と同じ比率にして中央配置する
+    function fitVideoToStage() {
+        const vw = video.videoWidth;
+        const vh = video.videoHeight;
+        const stage = video.parentElement;
+        if (!vw || !vh || !stage) return;
+
+        const sw = stage.clientWidth;
+        const sh = stage.clientHeight;
+        if (!sw || !sh) return;
+
+        const videoAspect = vw / vh;
+        const stageAspect = sw / sh;
+
+        if (videoAspect < stageAspect) {
+            // 縦長映像（スマホ縦持ち等）→ 横幅100%・高さをはみ出させる
+            video.style.width = '100%';
+            video.style.height = `${(stageAspect / videoAspect) * 100}%`;
+        } else {
+            // 横長映像（PC等）→ 高さ100%・横幅をはみ出させる
+            video.style.height = '100%';
+            video.style.width = `${(videoAspect / stageAspect) * 100}%`;
+        }
+    }
+
+    video.addEventListener('loadedmetadata', fitVideoToStage);
+    video.addEventListener('resize', fitVideoToStage);
+    window.addEventListener('resize', fitVideoToStage);
 
     async function applyMode(mode) {
         currentMode = mode;
