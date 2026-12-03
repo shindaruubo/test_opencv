@@ -141,10 +141,11 @@
             color: #333;
         }
 
-        /* 下段：結果エリア */
+        /* 下段：結果エリア（1列中央寄せ） */
         .result-grid {
             display: grid;
-            grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+            grid-template-columns: minmax(0, 640px);
+            justify-content: center;
             gap: 16px;
             margin-bottom: 16px;
         }
