@@ -19,6 +19,7 @@
     const debugBtn = document.getElementById('debug-btn');
 
     const video = document.getElementById('video');
+    const guideBox = document.getElementById('guide-box');
     const cameraMsgEl = document.getElementById('camera-msg');
     const snapBtn = document.getElementById('snap');
 
