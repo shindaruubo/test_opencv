@@ -27,12 +27,15 @@
     const pasteCanvas = document.getElementById('paste_canvas');
 
     const resultAreaEl = document.getElementById('result-area');
-    const pastedMetaEl = document.getElementById('pastedMeta');
-    const pastedCanvas = document.getElementById('pastedCanvas');
     const judgeResultEl = document.getElementById('judgeResult');
     const scrollTopBtn = document.getElementById('scroll-top-btn');
     const modeToggleBtn = document.getElementById('mode-toggle-btn');
     const zoomBtns = document.querySelectorAll('.zoom-btn');
+
+    // 実験段階の機能
+    // もう要らないのでコメントアウト
+    //const pastedMetaEl = document.getElementById('pastedMeta');
+    //const pastedCanvas = document.getElementById('pastedCanvas');
 
     // =========================================================
     // 状態管理
@@ -583,11 +586,14 @@
             }
 
             cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY);
-            cv.cvtColor(src, rgb, cv.COLOR_RGBA2RGB);
+
+            // 実験時の処理
+            //cv.cvtColor(src, rgb, cv.COLOR_RGBA2RGB);
 
             // 入力画像の特徴点・記述子を抽出
             detector.detectAndCompute(gray, mask, keypoints, descriptors);
 
+            /* 実験時の処理
             const inputKeypoints = [];
             for (let i = 0; i < keypoints.size(); i++) {
                 const kp = keypoints.get(i);
@@ -595,11 +601,14 @@
                     x: kp.pt.x - currentPad,
                     y: kp.pt.y - currentPad
                 });
-            }
+            }*/
 
             // features.json の全候補とマッチング
             const results = savedFeaturesList.map((saved) =>
-                compareDescriptors(saved, descriptors, inputKeypoints)
+                // 実験時の関数呼び出し
+                // 本番用に差し替え
+                //compareDescriptors(saved, descriptors, inputKeypoints)
+                compareDescriptors(saved, descriptors)
             );
 
             // 一致点数が多い順（同数なら平均距離が小さい順）にソート
@@ -613,6 +622,7 @@
             const best = results[0];
             const elapsed = (performance.now() - startTime).toFixed(1);
 
+            /* 実験時の処理
             // 特徴点の可視化（緑＝抽出特徴点）
             cv.drawKeypoints(rgb, keypoints, dst, new cv.Scalar(0, 255, 0, 255));
             cv.imshow(pastedCanvas, dst);
@@ -640,6 +650,7 @@
 
             pastedMetaEl.textContent =
                 `サイズ: ${inputCanvas.width}×${inputCanvas.height} px / 特徴点数: ${keypoints.size()} / 比較時間: ${elapsed} ms`;
+            */
 
             renderJudgeResult(results);
 
@@ -657,13 +668,17 @@
             if (maskSrc) maskSrc.delete();
             if (mask) mask.delete();
             if (gray) gray.delete();
-            if (rgb) rgb.delete();
+            // 実験時の処理
+            //if (rgb) rgb.delete();
             if (keypoints) keypoints.delete();
             if (descriptors) descriptors.delete();
-            if (dst) dst.delete();
+            // 実験時の処理
+            //if (dst) dst.delete();
         }
     }
 
+    /* 実験時の関数
+       本番用に差し替え
     function compareDescriptors(savedData, des2, inputKeypoints) {
         if (!savedData.descriptors || savedData.descriptors.rows < 2 || des2.rows < 2) {
             return {
@@ -719,6 +734,66 @@
                 avgDistance: count > 0 ? distanceSum / count : Infinity,
                 savedKeypointCount: savedData.keypoints ? savedData.keypoints.length : 0,
                 matchedPoints
+            };
+        } finally {
+            if (des1) des1.delete();
+            if (bf) bf.delete();
+            if (matches) matches.delete();
+        }
+    }*/
+
+    function compareDescriptors(savedData, des2) {
+        if (!savedData.descriptors || savedData.descriptors.rows < 2 || des2.rows < 2) {
+            return {
+                name: savedData.name,
+                matchCount: 0,
+                avgDistance: Infinity,
+                savedKeypointCount: savedData.keypoints ? savedData.keypoints.length : 0
+            };
+        }
+
+        let des1 = null;
+        let bf = null;
+        let matches = null;
+
+        try {
+            des1 = cv.matFromArray(
+                savedData.descriptors.rows,
+                savedData.descriptors.cols,
+                savedData.descriptors.type,
+                savedData.descriptors.data
+            );
+
+            bf = new cv.BFMatcher(cv.NORM_HAMMING, false);
+            matches = new cv.DMatchVectorVector();
+
+            bf.knnMatch(des2, des1, matches, 2);
+
+            let matchCount = 0;
+            let distanceSum = 0;
+
+            for (let i = 0; i < matches.size(); i++) {
+                const match = matches.get(i);
+                try {
+                    if (match.size() >= 2) {
+                        const m = match.get(0);
+                        const n = match.get(1);
+
+                        if (m.distance < RATIO_THRESHOLD * n.distance) {
+                            matchCount++;
+                            distanceSum += m.distance;
+                        }
+                    }
+                } finally {
+                    if (match && match.delete) match.delete();
+                }
+            }
+
+            return {
+                name: savedData.name,
+                matchCount,
+                avgDistance: matchCount > 0 ? distanceSum / matchCount : Infinity,
+                savedKeypointCount: savedData.keypoints ? savedData.keypoints.length : 0
             };
         } finally {
             if (des1) des1.delete();
