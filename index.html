@@ -57,23 +57,6 @@
             margin-bottom: 12px;
         }
 
-        #debug-btn {
-            display: block;
-            margin: 0 auto 14px;
-            padding: 10px 16px;
-            font-size: 0.9rem;
-            font-weight: bold;
-            color: #fff;
-            background-color: #6c757d;
-            border: none;
-            border-radius: 6px;
-            cursor: pointer;
-        }
-
-        #debug-btn.is-on {
-            background-color: #0d6efd;
-        }
-
         /* 上段：入力エリア（PCは2列、スマホ768px以下は1列） */
         .top-grid {
             display: grid;
@@ -382,25 +365,6 @@
             background-color: #f1f8e9;
         }
 
-        #scroll-top-btn {
-            width: 100%;
-            max-width: 400px;
-            margin: 12px auto 24px;
-            display: block;
-            padding: 14px 20px;
-            font-size: 1rem;
-            font-weight: bold;
-            color: #fff;
-            background-color: #6c757d;
-            border: none;
-            border-radius: 8px;
-            cursor: pointer;
-        }
-
-        #scroll-top-btn:hover {
-            background-color: #5a6268;
-        }
-
         /* デジタルズーム切替ボタン */
         .zoom-controls {
             display: flex;
@@ -473,6 +437,7 @@
 
     <!-- 下段：判定結果エリア（自動スクロール先） -->
     <div id="result-area" class="result-grid">
+        <!-- 実験時の処理
         <div class="panel">
             <div class="panel-title">判定画像の特徴点</div>
             <div id="pastedMeta" class="sub-note">カメラ撮影または画像入力を行うと解析されます</div>
@@ -481,6 +446,7 @@
                 ※緑＝検出した特徴点 ／ 赤丸＝1位と一致した点 ／ 赤点線＝余白除いた範囲
             </div>
         </div>
+        -->
 
         <div class="panel panel-stretch">
             <div class="panel-title">判定結果（一致数ランキング）</div>
