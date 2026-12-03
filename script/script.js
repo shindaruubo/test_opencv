@@ -3,7 +3,7 @@
     // 設定パラメータ（debug.js / check.js 基準）
     // =========================================================
     const FEATURES_JSON_URL = './features.json';
-    const MAX_INPUT_SIDE = 450;     // 入力画像（カメラ含む）の長辺上限px
+    const MAX_INPUT_SIDE = 800;     // 入力画像（カメラ含む）の長辺上限px
     const TARGET_CAM_ASPECT = 400 / 350;    // カメラ撮影の縦横比（プレビューと合わせる）
     const INPUT_MAX_FEATURES = 1000; // 入力側から抽出するORB点数（背景の映り込み対策で多めに設定。check.js完全一致なら500）
     const PAD = 40;                 // ORBの端31px無視対策の余白
@@ -232,33 +232,43 @@
         return canvas;
     }
 
-    // プレビュー（object-fit: cover）と同じ範囲を中央トリミングしてキャンバス化
-    function createCroppedVideoCanvas(videoEl, targetAspect) {
+    // 緑のガイド枠の内側に映っている部分だけを切り抜いてCanvas化
+    function captureGuideBoxCanvas(videoEl, guideEl) {
         const vw = videoEl.videoWidth;
         const vh = videoEl.videoHeight;
-        const videoAspect = vw / vh;
+        const videoRect = videoEl.getBoundingClientRect();
+        const guideRect = guideEl ? guideEl.getBoundingClientRect() : null;
 
-        let sx = 0;
-        let sy = 0;
-        let sw = vw;
-        let sh = vh;
-
-        if (videoAspect > targetAspect) {
-            // 映像のほうが横長（PCなど）→ 左右を中央基準でカット
-            sw = vh * targetAspect;
-            sx = (vw - sw) / 2;
-        } else if (videoAspect < targetAspect) {
-            // 映像のほうが縦長（スマホ縦持ちなど）→ 上下を中央基準でカット
-            sh = vw / targetAspect;
-            sy = (vh - sh) / 2;
+        // 念のため要素サイズが取れない場合は従来の比率トリミングにフォールバック
+        if (!guideRect || videoRect.width <= 0 || videoRect.height <= 0 || guideRect.width <= 0) {
+            return createResizedCanvas(videoEl, vw, vh);
         }
+
+        // object-fit: cover による映像の拡大率と表示オフセットを計算
+        const scale = Math.max(videoRect.width / vw, videoRect.height / vh);
+        const renderedW = vw * scale;
+        const renderedH = vh * scale;
+        const videoOriginX = videoRect.left + (videoRect.width - renderedW) / 2;
+        const videoOriginY = videoRect.top + (videoRect.height - renderedH) / 2;
+
+        // ガイド枠の座標を、元のカメラ映像（vw × vh）のピクセル座標に変換
+        let sx = (guideRect.left - videoOriginX) / scale;
+        let sy = (guideRect.top - videoOriginY) / scale;
+        let sw = guideRect.width / scale;
+        let sh = guideRect.height / scale;
+
+        // 範囲外にはみ出さないよう丸め・クランプ
+        sx = Math.max(0, sx);
+        sy = Math.max(0, sy);
+        sw = Math.min(vw - sx, sw);
+        sh = Math.min(vh - sy, sh);
 
         let drawW = Math.round(sw);
         let drawH = Math.round(sh);
         if (Math.max(drawW, drawH) > MAX_INPUT_SIDE) {
-            const scale = MAX_INPUT_SIDE / Math.max(drawW, drawH);
-            drawW = Math.round(drawW * scale);
-            drawH = Math.round(drawH * scale);
+            const resizeScale = MAX_INPUT_SIDE / Math.max(drawW, drawH);
+            drawW = Math.round(drawW * resizeScale);
+            drawH = Math.round(drawH * resizeScale);
         }
 
         const canvas = document.createElement('canvas');
@@ -303,7 +313,7 @@
             return;
         }
 
-        const resizedCanvas = createCroppedVideoCanvas(video, TARGET_CAM_ASPECT);
+        const resizedCanvas = captureGuideBoxCanvas(video, guideBox);
         lastInputCanvas = resizedCanvas;
         await judgeFromCanvas(resizedCanvas);
         scrollToResult();
