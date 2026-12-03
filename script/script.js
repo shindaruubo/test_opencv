@@ -300,15 +300,16 @@
     function drawPlaceholder() {
         const ctx = pasteCanvas.getContext('2d');
         ctx.clearRect(0, 0, pasteCanvas.width, pasteCanvas.height);
-        ctx.fillStyle = '#777';
-        ctx.font = '15px sans-serif';
+        ctx.fillStyle = '#666';
+        ctx.font = 'bold 15px sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
 
         const cx = pasteCanvas.width / 2;
         const cy = pasteCanvas.height / 2;
-        ctx.fillText('ここをクリックして Ctrl+V', cx, cy - 14);
-        ctx.fillText('または画像をドラッグ＆ドロップ', cx, cy + 14);
+        ctx.fillText('Win + Shift + S で地図を範囲選択', cx, cy - 16);
+        ctx.fillStyle = '#0078d4';
+        ctx.fillText('この画面で Ctrl + V で貼り付け', cx, cy + 14);
     }
     drawPlaceholder();
 
