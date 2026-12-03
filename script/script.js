@@ -32,6 +32,7 @@
     const judgeResultEl = document.getElementById('judgeResult');
     const scrollTopBtn = document.getElementById('scroll-top-btn');
     const modeToggleBtn = document.getElementById('mode-toggle-btn');
+    const zoomBtns = document.querySelectorAll('.zoom-btn');
 
     // =========================================================
     // 状態管理
@@ -43,6 +44,7 @@
     let lastInputCanvas = null; // デバッグトグル時の再計算用
     let currentStream = null; // カメラ停止用に保持
     let currentMode = detectMobileDevice() ? 'mobile' : 'pc';
+    let cameraZoom = 1.0;
 
     // =========================================================
     // 初期化処理（OpenCV.js と ./features.json を並列で待機）
@@ -79,12 +81,15 @@
             }
             savedFeaturesList = parsed;
             isJsonReady = true;
-            jsonStatusEl.innerHTML =
-                `<span style="color:#2e7d32;">参照データ読み込み済み：<strong>${savedFeaturesList.length}枚分</strong>（${FEATURES_JSON_URL}）</span>`;
+            // 成功時は裏側を意識させないため表示しない
+            if (jsonStatusEl) {
+                jsonStatusEl.style.display = 'none';
+            }
         } catch (err) {
             console.error(err);
-            jsonStatusEl.innerHTML =
-                `<span style="color:#c62828;">${FEATURES_JSON_URL} の読み込みに失敗しました（${escapeHtml(err.message)}）</span>`;
+            if (jsonStatusEl) {
+                jsonStatusEl.style.display = 'none';
+            }
         }
     })();
 
@@ -94,7 +99,7 @@
                 ? '準備完了！カメラで地図を撮影してください。'
                 : '準備完了！画像を貼り付け（Ctrl+V）または選択してください。';
         } else if (isCvReady && !isJsonReady) {
-            statusEl.textContent = 'OpenCV準備完了（※features.json の読み込みに失敗しました）';
+            statusEl.textContent = '地図データの読み込みに失敗しました。ページを再読み込みしてください。';
         }
     }).catch((err) => {
         console.error(err);
@@ -119,8 +124,8 @@
             const stream = await navigator.mediaDevices.getUserMedia({
                 video: {
                     facingMode: { exact: 'environment' },
-                    width: { ideal: 1280 },
-                    height: { ideal: 720 }
+                    width: { ideal: 1920 },
+                    height: { ideal: 1080 }
                 },
                 audio: false
             });
@@ -130,8 +135,8 @@
             try {
                 const stream = await navigator.mediaDevices.getUserMedia({
                     video: {
-                        width: { ideal: 1280 },
-                        height: { ideal: 720 }
+                        width: { ideal: 1920 },
+                        height: { ideal: 1080 }
                     },
                     audio: false
                 });
@@ -171,7 +176,7 @@
         video.style.height = '';
     }
 
-    // スクロール後に object-fit:cover が崩れる対策
+    // スクロール後に object-fit:cover が崩れる対策 ＋ デジタルズーム反映
     // video要素自体の縦横比をカメラ映像と同じ比率にして中央配置する
     function fitVideoToStage() {
         const vw = video.videoWidth;
@@ -187,15 +192,32 @@
         const stageAspect = sw / sh;
 
         if (videoAspect < stageAspect) {
-            // 縦長映像（スマホ縦持ち等）→ 横幅100%・高さをはみ出させる
-            video.style.width = '100%';
-            video.style.height = `${(stageAspect / videoAspect) * 100}%`;
+            // 縦長映像（スマホ縦持ち等）→ 横幅100%・高さをはみ出させる（× ズーム倍率）
+            video.style.width = `${100 * cameraZoom}%`;
+            video.style.height = `${(stageAspect / videoAspect) * 100 * cameraZoom}%`;
         } else {
-            // 横長映像（PC等）→ 高さ100%・横幅をはみ出させる
-            video.style.height = '100%';
-            video.style.width = `${(videoAspect / stageAspect) * 100}%`;
+            // 横長映像（PC等）→ 高さ100%・横幅をはみ出させる（× ズーム倍率）
+            video.style.height = `${100 * cameraZoom}%`;
+            video.style.width = `${(videoAspect / stageAspect) * 100 * cameraZoom}%`;
         }
     }
+
+    function setCameraZoom(zoom) {
+        cameraZoom = zoom;
+        zoomBtns.forEach((btn) => {
+            btn.classList.toggle('is-active', Number(btn.dataset.zoom) === zoom);
+        });
+        fitVideoToStage();
+    }
+
+    zoomBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const zoom = Number(btn.dataset.zoom);
+            if (zoom > 0) {
+                setCameraZoom(zoom);
+            }
+        });
+    });
 
     video.addEventListener('loadedmetadata', fitVideoToStage);
     video.addEventListener('resize', fitVideoToStage);
@@ -522,7 +544,7 @@
             return;
         }
         if (!isJsonReady || savedFeaturesList.length === 0) {
-            statusEl.textContent = '参照データ（features.json）が読み込まれていません。';
+            statusEl.textContent = '地図データが読み込まれていません。';
             return;
         }
 
