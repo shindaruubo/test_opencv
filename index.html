@@ -10,13 +10,26 @@
             box-sizing: border-box;
         }
 
+        html {
+            /* iOS Safari等の勝手な文字・レイアウト拡大縮小を防止 */
+            -webkit-text-size-adjust: 100%;
+            /* 縦スクロールバーの有無で横幅がガタつくのを防ぐ */
+            scrollbar-gutter: stable;
+            /* 横はみ出しによる画面全体のズーム揺れを防止 */
+            overflow-x: hidden;
+            overflow-x: clip;
+        }
+
         body {
             font-family: sans-serif;
+            width: 100%;
             max-width: 1100px;
             margin: 0 auto;
             padding: 14px;
             background-color: #f5f7fa;
             color: #333;
+            overflow-x: hidden;
+            overflow-x: clip;
         }
 
         h1 {
@@ -121,11 +134,15 @@
 
             .top-grid,
             .result-grid {
-                grid-template-columns: 1fr;
+                /* 1fr ではなく minmax(0, 1fr) にして中身による横膨張を防ぐ */
+                grid-template-columns: minmax(0, 1fr);
             }
         }
 
         .panel {
+            width: 100%;
+            /* Grid/Flex子要素が中身で横に突き破るのを防止 */
+            min-width: 0;
             background: #fff;
             border: 1px solid #ddd;
             border-radius: 8px;
@@ -139,6 +156,21 @@
 
         .panel-stretch {
             align-items: stretch;
+        }
+
+        /* 結果テキストやテーブルが親幅を押し広げないようにする */
+        #judgeResult {
+            width: 100%;
+            min-width: 0;
+            overflow-wrap: anywhere;
+        }
+
+        #pastedMeta,
+        .sub-note,
+        #status,
+        #json-status {
+            max-width: 100%;
+            overflow-wrap: anywhere;
         }
 
         .panel-title {
