@@ -201,6 +201,51 @@
     video.addEventListener('resize', fitVideoToStage);
     window.addEventListener('resize', fitVideoToStage);
 
+    let isResumingCamera = false;
+
+    // スリープ復帰・バックグラウンド復帰時にカメラ映像とサイズ補正をリフレッシュ
+    async function handleCameraResume() {
+        if (currentMode !== 'mobile' || isResumingCamera) return;
+        isResumingCamera = true;
+
+        try {
+            const track = currentStream?.getVideoTracks?.()[0];
+
+            if (!track || track.readyState !== 'live' || track.muted) {
+                // スリープ中にOS側でカメラが切断・ミュートされていた場合は再取得
+                stopCamera();
+                await startCamera();
+            } else {
+                // ストリームは生きているが描画が崩れた場合：srcObjectを付け直して描画レイヤーを再構築
+                const stream = currentStream;
+                video.srcObject = null;
+                video.srcObject = stream;
+                try {
+                    await video.play();
+                } catch (_) {
+                    // autoplayで自動再生される場合は無視
+                }
+            }
+
+            fitVideoToStage();
+            setTimeout(fitVideoToStage, 300);
+        } finally {
+            isResumingCamera = false;
+        }
+    }
+
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+            handleCameraResume();
+        }
+    });
+
+    window.addEventListener('pageshow', (e) => {
+        if (e.persisted) {
+            handleCameraResume();
+        }
+    });
+
     async function applyMode(mode) {
         currentMode = mode;
         document.body.classList.remove('mode-mobile', 'mode-pc');
@@ -418,13 +463,15 @@
     }
     updateDebugBtnUI();
 
-    debugBtn.addEventListener('click', async () => {
-        debugflg = !debugflg;
-        updateDebugBtnUI();
-        if (lastInputCanvas) {
-            await judgeFromCanvas(lastInputCanvas);
-        }
-    });
+    if (debugBtn) {
+        debugBtn.addEventListener('click', async () => {
+            debugflg = !debugflg;
+            updateDebugBtnUI();
+            if (lastInputCanvas) {
+                await judgeFromCanvas(lastInputCanvas);
+            }
+        });
+    }
 
     scrollTopBtn.addEventListener('click', () => {
         window.scrollTo({ top: 0, behavior: 'smooth' });
