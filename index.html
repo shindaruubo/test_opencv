@@ -154,12 +154,13 @@
             text-align: center;
         }
 
-        /* カメラプレビュー全体枠（正方形にして上下左右に少し余白を持たせる） */
+        /* カメラプレビュー全体枠（vhを使わず、スクロール時のサイズ揺れを防ぐ） */
         .camera-stage {
             position: relative;
-            width: min(100%, 440px, 55vh);
+            width: min(100%, 400px);
             aspect-ratio: 1 / 1;
             overflow: hidden;
+            isolation: isolate;
             border: 1px solid #ccc;
             border-radius: 8px;
             background-color: #111;
@@ -167,7 +168,9 @@
 
         #video {
             position: absolute;
-            inset: 0;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
             display: block;
             width: 100%;
             height: 100%;
