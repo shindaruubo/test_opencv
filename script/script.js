@@ -118,7 +118,7 @@
         snapBtn.disabled = false;
 
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-            showCameraWarning('このブラウザ/環境ではカメラを利用できません（上部の切替ボタンから画像選択を使えます）。');
+            showCameraWarning('このブラウザ/環境ではカメラを利用できません（下部の切替ボタンから画像選択を使えます）。');
             snapBtn.disabled = true;
             return;
         }
@@ -146,7 +146,7 @@
                 currentStream = stream;
                 video.srcObject = stream;
             } catch (err2) {
-                showCameraWarning('カメラを起動できませんでした（' + err2.message + '）。上のボタンで貼り付けモードに切替できます。');
+                showCameraWarning('カメラを起動できませんでした（' + err2.message + '）。下のボタンで貼り付けモードに切替できます。');
                 snapBtn.disabled = true;
             }
         }
@@ -556,9 +556,10 @@
 
         const currentPad = debugflg ? PAD : 0;
         let detector = null;
-        let src = null, maskSrc = null, mask = null, gray = null, rgb = null;
-        let keypoints = null, descriptors = null, dst = null;
-
+        let src = null, maskSrc = null, mask = null, gray = null;
+        let keypoints = null, descriptors = null;
+        // 実験時の処理
+        //let rgb = null, dst = null;
         try {
             const startTime = performance.now();
 
@@ -573,11 +574,13 @@
 
             src = cv.imread(workCanvas);
             gray = new cv.Mat();
-            rgb = new cv.Mat();
+            // 実験時の処理
+            //rgb = new cv.Mat();
             mask = new cv.Mat();
             keypoints = new cv.KeyPointVector();
             descriptors = new cv.Mat();
-            dst = new cv.Mat();
+            // 実験時の処理
+            //dst = new cv.Mat();
 
             if (currentPad > 0) {
                 const maskCanvas = createMaskCanvas(inputCanvas.width, inputCanvas.height, currentPad);
