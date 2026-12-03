@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>OpenCV.js カメラ撮影 × 事前JSON高速マッチング</title>
+    <title>宝の地図 G18 をやるんだよ</title>
     <style>
         * {
             box-sizing: border-box;
@@ -98,28 +98,47 @@
             justify-content: center;
         }
 
-        .toolbar {
+        .footer-actions {
             display: flex;
-            flex-wrap: wrap;
-            gap: 8px;
-            justify-content: center;
-            margin-bottom: 14px;
+            flex-direction: column;
+            align-items: center;
+            gap: 10px;
+            margin: 12px auto 24px;
         }
 
-        #debug-btn {
+        #scroll-top-btn {
+            width: 100%;
+            max-width: 400px;
             margin: 0;
-            /* .toolbar で中央揃えするため変更 */
+            display: block;
+            padding: 14px 20px;
+            font-size: 1rem;
+            font-weight: bold;
+            color: #fff;
+            background-color: #6c757d;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+
+        #scroll-top-btn:hover {
+            background-color: #5a6268;
         }
 
         #mode-toggle-btn {
-            padding: 10px 14px;
-            font-size: 0.85rem;
-            font-weight: bold;
-            color: #333;
-            background-color: #e9ecef;
-            border: 1px solid #ced4da;
+            margin-top: 8px;
+            padding: 6px 12px;
+            font-size: 0.78rem;
+            color: #666;
+            background-color: transparent;
+            border: 1px solid #d0d7de;
             border-radius: 6px;
             cursor: pointer;
+        }
+
+        #mode-toggle-btn:hover {
+            background-color: #e9ecef;
+            color: #333;
         }
 
         /* 下段：結果エリア */
@@ -293,20 +312,19 @@
 
         .file-btn {
             display: inline-block;
-            width: 100%;
-            max-width: 400px;
             text-align: center;
-            padding: 12px 18px;
-            font-size: 0.95rem;
+            padding: 7px 14px;
+            font-size: 0.82rem;
             font-weight: bold;
-            color: #fff;
-            background-color: #28a745;
-            border-radius: 8px;
+            color: #495057;
+            background-color: #f1f3f5;
+            border: 1px solid #ced4da;
+            border-radius: 6px;
             cursor: pointer;
         }
 
         .file-btn:hover {
-            background-color: #218838;
+            background-color: #e2e6ea;
         }
 
         #camera-msg {
@@ -415,18 +433,13 @@
     <div id="status">読み込み中...</div>
     <div id="json-status" style="display: none;"></div>
 
-    <div class="toolbar">
-        <!-- デバッグ機能なので消す
-        <button id="debug-btn" type="button"></button>
-        -->
-        <button id="mode-toggle-btn" type="button"></button>
-    </div>
+
 
     <!-- 上段：スマホは①のみ、PCは②のみ表示 -->
     <div class="top-grid">
         <!-- カメラ側 -->
         <div id="camera-panel" class="panel">
-            <div class="panel-title">① カメラで撮影して判定</div>
+            <div class="panel-title">カメラで撮影して判定</div>
             <div class="camera-stage">
                 <video id="video" autoplay playsinline muted></video>
                 <div class="guide-overlay">
@@ -444,13 +457,16 @@
             <button id="snap" type="button">📷 撮影して判定する</button>
         </div>
 
-        <!-- ファイル選択・コピペ・D&D側 -->
+        <!-- スクショ貼り付け側（D&D・ファイル選択も機能として維持） -->
         <div id="paste-panel" class="panel">
-            <div class="panel-title">② 画像を貼り付け / ドロップ / 選択</div>
-            <label for="file_input" class="file-btn">📁 ストレージから画像を選択</label>
-            <input type="file" id="file_input" accept="image/*" style="display: none;">
+            <div class="panel-title">スクショを貼り付けて判定</div>
+            <div class="sub-note" style="font-size: 0.9rem; color: #333; line-height: 1.5;">
+                <strong>Win + Shift + S</strong> で地図を範囲選択してコピーし、<br>
+                このページで <strong>Ctrl + V</strong> を押して貼り付けてください。
+            </div>
             <canvas id="paste_canvas" tabindex="0" width="400" height="260"></canvas>
-            <div class="sub-note">ページ上のどこでも Ctrl+V / Cmd+V で貼り付けできます</div>
+            <label for="file_input" class="file-btn">📁 ファイルから画像を選択（または画像をドロップ）</label>
+            <input type="file" id="file_input" accept="image/*" style="display: none;">
         </div>
     </div>
 
@@ -473,7 +489,13 @@
         </div>
     </div>
 
-    <button id="scroll-top-btn" type="button">⬆ 一番上に戻る（もう1回試す）</button>
+    <div class="footer-actions">
+        <button id="scroll-top-btn" type="button">⬆ 一番上に戻る（もう1回試す）</button>
+        <button id="mode-toggle-btn" type="button"></button>
+        <!-- デバッグ機能なので消す
+        <button id="debug-btn" type="button"></button>
+        -->
+    </div>
 
     <!-- async を外して順番通りに読み込む（iOS Safari / GitHub Pagesキャッシュ対策） -->
     <script src="script/opencv.js"></script>
