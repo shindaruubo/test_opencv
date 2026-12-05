@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>宝の地図 ツールメニュー</title>
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        html {
+            -webkit-text-size-adjust: 100%;
+            overflow-x: hidden;
+            overflow-x: clip;
+        }
+
+        body {
+            font-family: sans-serif;
+            width: 100%;
+            max-width: 640px;
+            margin: 0 auto;
+            padding: 20px 14px;
+            background-color: #f5f7fa;
+            color: #333;
+        }
+
+        h1 {
+            text-align: center;
+            font-size: 1.4rem;
+            margin: 8px 0 6px;
+        }
+
+        .subtitle {
+            text-align: center;
+            font-size: 0.88rem;
+            color: #666;
+            margin-bottom: 22px;
+        }
+
+        .menu-list {
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+        }
+
+        .menu-card {
+            display: block;
+            text-decoration: none;
+            background: #fff;
+            border: 1px solid #d8dee4;
+            border-radius: 10px;
+            padding: 18px 16px;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+            color: inherit;
+            transition: transform 0.08s ease, border-color 0.15s ease, background-color 0.15s ease;
+        }
+
+        .menu-card:hover {
+            border-color: #007bff;
+            background-color: #f8fbff;
+        }
+
+        .menu-card:active {
+            transform: scale(0.99);
+        }
+
+        .menu-card.is-primary {
+            border-left: 5px solid #007bff;
+        }
+
+        .menu-card.is-debug {
+            border-left: 5px solid #6c757d;
+        }
+
+        .menu-title {
+            font-size: 1.08rem;
+            font-weight: bold;
+            margin-bottom: 6px;
+        }
+
+        .menu-desc {
+            font-size: 0.85rem;
+            color: #555;
+            line-height: 1.45;
+        }
+    </style>
+</head>
+
+<body>
+    <h1>宝の地図 ツールメニュー</h1>
+    <div class="subtitle">使いたい機能を選んでください</div>
+
+    <div class="menu-list">
+        <a href="./app.html" class="menu-card is-primary">
+            <div class="menu-title">🗺 宝の地図 画像判定（G18）</div>
+            <div class="menu-desc">
+                スマホのカメラ撮影、またはPCのスクショ貼り付けで地図を判定します。
+            </div>
+        </a>
+
+        <a href="./debug.html" class="menu-card is-debug">
+            <div class="menu-title">🛠 特徴点データ生成（debug）</div>
+            <div class="menu-desc">
+                参照画像（src/*.png）から features.json を作成・再生成します。
+            </div>
+        </a>
+
+        <!-- 将来 G17 版などを増やすときは、ここをコピペして追加
+        <a href="./g17.html" class="menu-card is-primary">
+            <div class="menu-title">🗺 宝の地図 画像判定（G17テスト）</div>
+            <div class="menu-desc">40パターン用の実験ページです。</div>
+        </a>
+        -->
+    </div>
+</body>
+
+</html>
