@@ -1,27 +1,36 @@
 (() => {
     // =========================================================
-    // 設定パラメータ（debug.js / check.js 基準）
+    // 設定パラメータ
     // =========================================================
     const FEATURES_JSON_URL = './features.json';
-    const MAX_INPUT_SIDE = 450;     // 入力画像（カメラ含む）の長辺上限px
-    const TARGET_CAM_ASPECT = 400 / 350;    // カメラ撮影の縦横比（プレビューと合わせる）
-    const INPUT_MAX_FEATURES = 1000; // 入力側から抽出するORB点数（背景の映り込み対策で多めに設定。check.js完全一致なら500）
-    const PAD = 40;                 // ORBの端31px無視対策の余白
+    const MAX_INPUT_SIDE = 450;       // 入力画像（カメラ含む）の長辺上限px
+    const INPUT_MAX_FEATURES = 1000;  // 入力側から抽出するORB点数
+    const PAD = 40;                   // ORBの端31px無視対策の余白
     const PAD_COLOR = '#000000';
-    const RATIO_THRESHOLD = 0.75;   // Lowe's Ratio Test の閾値
-    const MIN_MATCH_COUNT = 5;      // 最低一致点数
+    const RATIO_THRESHOLD = 0.75;     // Lowe's Ratio Test の閾値
+
+    // 確信度判定パラメータ（実機の様子を見て微調整しやすいよう上部に集約）
+    const MIN_MATCH_COUNT = 5;        // 最低一致点数（これ未満は一致なし）
+    const CONFIDENT_MIN_MATCH = 10;   // トリプルスコアで「自信あり」とみなす最低一致点数
+    const TRIPLE_RATIO = 3.0;         // 圧勝倍率（これでしょ？）
+    const DOUBLE_MIN_MATCH = 8;       // 3回連続1位で「自信あり」とみなすベスト一致点数
+    const DOUBLE_RATIO = 2.0;         // 3回連続1位時の合計倍率
+
+    // スマホ連写（案A）設定
+    const BURST_COUNT = 3;            // 先撮り枚数
+    const BURST_INTERVAL_MS = 150;    // 撮影間隔（3枚で約0.3秒）
 
     // =========================================================
     // DOM要素の取得
     // =========================================================
     const statusEl = document.getElementById('status');
     const jsonStatusEl = document.getElementById('json-status');
-    const debugBtn = document.getElementById('debug-btn');
 
     const video = document.getElementById('video');
     const guideBox = document.getElementById('guide-box');
     const cameraMsgEl = document.getElementById('camera-msg');
     const snapBtn = document.getElementById('snap');
+    const snapBtnDefaultText = snapBtn.textContent;
 
     const fileInput = document.getElementById('file_input');
     const pasteCanvas = document.getElementById('paste_canvas');
@@ -32,22 +41,17 @@
     const modeToggleBtn = document.getElementById('mode-toggle-btn');
     const zoomBtns = document.querySelectorAll('.zoom-btn');
 
-    // 実験段階の機能
-    // もう要らないのでコメントアウト
-    //const pastedMetaEl = document.getElementById('pastedMeta');
-    //const pastedCanvas = document.getElementById('pastedCanvas');
-
     // =========================================================
     // 状態管理
     // =========================================================
     let savedFeaturesList = [];
     let isCvReady = false;
     let isJsonReady = false;
-    let debugflg = true; // true: PAD=40 + 白黒マスクあり / false: 余白なし
-    let lastInputCanvas = null; // デバッグトグル時の再計算用
-    let currentStream = null; // カメラ停止用に保持
+    let debugflg = true; // true: PAD=40 + 白黒マスクあり
+    let currentStream = null;
     let currentMode = detectMobileDevice() ? 'mobile' : 'pc';
     let cameraZoom = 1.0;
+    let isJudging = false;
 
     // =========================================================
     // 初期化処理（OpenCV.js と ./features.json を並列で待機）
@@ -84,7 +88,6 @@
             }
             savedFeaturesList = parsed;
             isJsonReady = true;
-            // 成功時は裏側を意識させないため表示しない
             if (jsonStatusEl) {
                 jsonStatusEl.style.display = 'none';
             }
@@ -113,7 +116,7 @@
     // カメラの起動（スマホは強制的に背面、PCは通常カメラ）
     // =========================================================
     async function startCamera() {
-        if (currentStream) return; // 既に起動済みなら何もしない
+        if (currentStream) return;
         cameraMsgEl.style.display = 'none';
         snapBtn.disabled = false;
 
@@ -152,7 +155,6 @@
         }
     }
 
-    // 初期表示モードを適用（スマホならカメラ起動、PCならペースト画面のみ）
     applyMode(currentMode);
 
     function showCameraWarning(msg) {
@@ -165,7 +167,7 @@
             return navigator.userAgentData.mobile;
         }
         const ua = navigator.userAgent || '';
-        const isTouchMac = navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1; // iPadOS対策
+        const isTouchMac = navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
         return /iPhone|iPad|iPod|Android/i.test(ua) || isTouchMac;
     }
 
@@ -179,8 +181,6 @@
         video.style.height = '';
     }
 
-    // スクロール後に object-fit:cover が崩れる対策 ＋ デジタルズーム反映
-    // video要素自体の縦横比をカメラ映像と同じ比率にして中央配置する
     function fitVideoToStage() {
         const vw = video.videoWidth;
         const vh = video.videoHeight;
@@ -195,11 +195,9 @@
         const stageAspect = sw / sh;
 
         if (videoAspect < stageAspect) {
-            // 縦長映像（スマホ縦持ち等）→ 横幅100%・高さをはみ出させる（× ズーム倍率）
             video.style.width = `${100 * cameraZoom}%`;
             video.style.height = `${(stageAspect / videoAspect) * 100 * cameraZoom}%`;
         } else {
-            // 横長映像（PC等）→ 高さ100%・横幅をはみ出させる（× ズーム倍率）
             video.style.height = `${100 * cameraZoom}%`;
             video.style.width = `${(videoAspect / stageAspect) * 100 * cameraZoom}%`;
         }
@@ -228,7 +226,6 @@
 
     let isResumingCamera = false;
 
-    // スリープ復帰・バックグラウンド復帰時にカメラ映像とサイズ補正をリフレッシュ
     async function handleCameraResume() {
         if (currentMode !== 'mobile' || isResumingCamera) return;
         isResumingCamera = true;
@@ -237,11 +234,9 @@
             const track = currentStream?.getVideoTracks?.()[0];
 
             if (!track || track.readyState !== 'live' || track.muted) {
-                // スリープ中にOS側でカメラが切断・ミュートされていた場合は再取得
                 stopCamera();
                 await startCamera();
             } else {
-                // ストリームは生きているが描画が崩れた場合：srcObjectを付け直して描画レイヤーを再構築
                 const stream = currentStream;
                 video.srcObject = null;
                 video.srcObject = stream;
@@ -293,6 +288,7 @@
 
     if (modeToggleBtn) {
         modeToggleBtn.addEventListener('click', () => {
+            if (isJudging) return;
             applyMode(currentMode === 'mobile' ? 'pc' : 'mobile');
         });
     }
@@ -317,8 +313,18 @@
     drawPlaceholder();
 
     // =========================================================
-    // 入力画像をリサイズして統一形式のキャンバスに起こす
+    // ユーティリティ
     // =========================================================
+    function sleep(ms) {
+        return new Promise((resolve) => setTimeout(resolve, ms));
+    }
+
+    function releaseCanvas(canvas) {
+        if (!canvas) return;
+        canvas.width = 0;
+        canvas.height = 0;
+    }
+
     function createResizedCanvas(source, origW, origH) {
         let drawW = origW;
         let drawH = origH;
@@ -336,32 +342,27 @@
         return canvas;
     }
 
-    // 緑のガイド枠の内側に映っている部分だけを切り抜いてCanvas化
     function captureGuideBoxCanvas(videoEl, guideEl) {
         const vw = videoEl.videoWidth;
         const vh = videoEl.videoHeight;
         const videoRect = videoEl.getBoundingClientRect();
         const guideRect = guideEl ? guideEl.getBoundingClientRect() : null;
 
-        // 念のため要素サイズが取れない場合は従来の比率トリミングにフォールバック
         if (!guideRect || videoRect.width <= 0 || videoRect.height <= 0 || guideRect.width <= 0) {
             return createResizedCanvas(videoEl, vw, vh);
         }
 
-        // object-fit: cover による映像の拡大率と表示オフセットを計算
         const scale = Math.max(videoRect.width / vw, videoRect.height / vh);
         const renderedW = vw * scale;
         const renderedH = vh * scale;
         const videoOriginX = videoRect.left + (videoRect.width - renderedW) / 2;
         const videoOriginY = videoRect.top + (videoRect.height - renderedH) / 2;
 
-        // ガイド枠の座標を、元のカメラ映像（vw × vh）のピクセル座標に変換
         let sx = (guideRect.left - videoOriginX) / scale;
         let sy = (guideRect.top - videoOriginY) / scale;
         let sw = guideRect.width / scale;
         let sh = guideRect.height / scale;
 
-        // 範囲外にはみ出さないよう丸め・クランプ
         sx = Math.max(0, sx);
         sy = Math.max(0, sy);
         sw = Math.min(vw - sx, sw);
@@ -383,45 +384,134 @@
         return canvas;
     }
 
-    // ファイル/Blobから判定を実行
+    // =========================================================
+    // PC入力（1発勝負）
+    // =========================================================
     async function handleInputFile(file) {
-        if (!file || !file.type.startsWith('image/')) return;
+        if (!file || !file.type.startsWith('image/') || isJudging) return;
 
+        isJudging = true;
         let bitmap = null;
+        let resizedCanvas = null;
+
         try {
+            await allReady;
+            if (!checkReadyState()) return;
+
             bitmap = await createImageBitmap(file);
-            const resizedCanvas = createResizedCanvas(bitmap, bitmap.width, bitmap.height);
+            resizedCanvas = createResizedCanvas(bitmap, bitmap.width, bitmap.height);
 
             // 入力欄のキャンバスにもプレビュー表示
             pasteCanvas.width = resizedCanvas.width;
             pasteCanvas.height = resizedCanvas.height;
             pasteCanvas.getContext('2d').drawImage(resizedCanvas, 0, 0);
 
-            lastInputCanvas = resizedCanvas;
-            await judgeFromCanvas(resizedCanvas);
+            statusEl.textContent = '画像を解析・マッチング中...';
+            await sleep(25);
+
+            const { results, elapsed } = evaluateCanvas(resizedCanvas);
+            const judgment = judgeSingleResult(results);
+
+            renderJudgeResult(judgment);
+            updateStatusText(judgment, elapsed, 1);
             scrollToResult();
         } catch (err) {
             console.error(err);
-            statusEl.textContent = '画像の読み込みに失敗しました: ' + (err.message || err);
+            statusEl.textContent = '画像の解析中にエラーが発生しました: ' + (err.message || err);
         } finally {
+            releaseCanvas(resizedCanvas);
             if (bitmap && typeof bitmap.close === 'function') {
                 bitmap.close();
             }
+            isJudging = false;
         }
     }
 
-    // カメラ撮影から判定を実行
+    // =========================================================
+    // カメラ撮影（案A：先に3枚確保 → 順次判定＆早期確定）
+    // =========================================================
     snapBtn.addEventListener('click', async () => {
+        if (isJudging) return;
         if (!video.videoWidth || !video.videoHeight) {
             alert('カメラ映像がまだ準備できていません');
             return;
         }
 
-        const resizedCanvas = captureGuideBoxCanvas(video, guideBox);
-        lastInputCanvas = resizedCanvas;
-        await judgeFromCanvas(resizedCanvas);
-        scrollToResult();
+        isJudging = true;
+        snapBtn.disabled = true;
+        const frames = [];
+
+        try {
+            await allReady;
+            if (!checkReadyState()) return;
+
+            // ① まず約0.3秒で3枚をサクッと切り出しておく（カメラ固定時間を最小限に）
+            snapBtn.textContent = '📸 撮影中...';
+            for (let i = 0; i < BURST_COUNT; i++) {
+                statusEl.textContent = `📸 撮影中 (${i + 1}/${BURST_COUNT})... そのままお待ちください`;
+                frames.push(captureGuideBoxCanvas(video, guideBox));
+                if (i < BURST_COUNT - 1) {
+                    await sleep(BURST_INTERVAL_MS);
+                }
+            }
+
+            // ② 撮影完了！以降はスマホを動かしてもOK
+            snapBtn.textContent = '🔍 解析中...';
+            const frameEvaluations = [];
+            let totalElapsed = 0;
+            let decidedJudgment = null;
+            let usedFrames = 0;
+
+            for (let i = 0; i < frames.length; i++) {
+                statusEl.textContent = `🔍 解析中 (${i + 1}/${BURST_COUNT})... もうスマホを動かしてOKです！`;
+                // 600ms処理で固まる前に1フレーム描画させてUIを更新する
+                await sleep(25);
+
+                const { results, elapsed } = evaluateCanvas(frames[i]);
+                totalElapsed += elapsed;
+                usedFrames = i + 1;
+                frameEvaluations.push(results);
+
+                // トリプルスコア圧勝が出たら残りのフレームは解析せず即確定！
+                if (isTripleWin(results)) {
+                    decidedJudgment = {
+                        confidence: 'triple',
+                        results
+                    };
+                    break;
+                }
+            }
+
+            // 3枚ともトリプルスコアに届かなかった場合は3枚分を統合判定
+            if (!decidedJudgment) {
+                decidedJudgment = judgeBurstResults(frameEvaluations);
+            }
+
+            renderJudgeResult(decidedJudgment);
+            updateStatusText(decidedJudgment, totalElapsed, usedFrames);
+            scrollToResult();
+        } catch (err) {
+            console.error(err);
+            statusEl.textContent = '解析中にエラーが発生しました: ' + (err.message || err);
+        } finally {
+            frames.forEach(releaseCanvas);
+            snapBtn.textContent = snapBtnDefaultText;
+            snapBtn.disabled = !currentStream;
+            isJudging = false;
+        }
     });
+
+    function checkReadyState() {
+        if (!isCvReady) {
+            statusEl.textContent = 'OpenCV.js の準備ができていません。';
+            return false;
+        }
+        if (!isJsonReady || savedFeaturesList.length === 0) {
+            statusEl.textContent = '地図データが読み込まれていません。';
+            return false;
+        }
+        return true;
+    }
 
     // =========================================================
     // 貼り付け（Ctrl+V）・D&D・ファイル選択イベント
@@ -475,30 +565,8 @@
     });
 
     // =========================================================
-    // 余白デバッグ ON/OFF トグル & スクロール制御
+    // スクロール制御
     // =========================================================
-    function updateDebugBtnUI() {
-        if (!debugBtn) return;
-        if (debugflg) {
-            debugBtn.textContent = '🛠 外枠の余白＋マスク：ON（40px余白あり）';
-            debugBtn.classList.add('is-on');
-        } else {
-            debugBtn.textContent = '🛠 外枠の余白＋マスク：OFF（余白なし）';
-            debugBtn.classList.remove('is-on');
-        }
-    }
-    updateDebugBtnUI();
-
-    if (debugBtn) {
-        debugBtn.addEventListener('click', async () => {
-            debugflg = !debugflg;
-            updateDebugBtnUI();
-            if (lastInputCanvas) {
-                await judgeFromCanvas(lastInputCanvas);
-            }
-        });
-    }
-
     scrollTopBtn.addEventListener('click', () => {
         window.scrollTo({ top: 0, behavior: 'smooth' });
     });
@@ -510,7 +578,7 @@
     }
 
     // =========================================================
-    // OpenCV.js 特徴点抽出 & JSONデータとの高速マッチング（check.js流用）
+    // OpenCV.js 特徴点抽出 & JSONデータとのマッチング
     // =========================================================
     function createPaddedCanvas(srcCanvas, pad, bgColor) {
         const canvas = document.createElement('canvas');
@@ -540,26 +608,12 @@
         return canvas;
     }
 
-    async function judgeFromCanvas(inputCanvas) {
-        await allReady;
-
-        if (!isCvReady) {
-            statusEl.textContent = 'OpenCV.js の準備ができていません。';
-            return;
-        }
-        if (!isJsonReady || savedFeaturesList.length === 0) {
-            statusEl.textContent = '地図データが読み込まれていません。';
-            return;
-        }
-
-        statusEl.textContent = '画像を解析・マッチング中...';
-
+    function evaluateCanvas(inputCanvas) {
         const currentPad = debugflg ? PAD : 0;
         let detector = null;
         let src = null, maskSrc = null, mask = null, gray = null;
         let keypoints = null, descriptors = null;
-        // 実験時の処理
-        //let rgb = null, dst = null;
+
         try {
             const startTime = performance.now();
 
@@ -574,47 +628,25 @@
 
             src = cv.imread(workCanvas);
             gray = new cv.Mat();
-            // 実験時の処理
-            //rgb = new cv.Mat();
             mask = new cv.Mat();
             keypoints = new cv.KeyPointVector();
             descriptors = new cv.Mat();
-            // 実験時の処理
-            //dst = new cv.Mat();
 
             if (currentPad > 0) {
                 const maskCanvas = createMaskCanvas(inputCanvas.width, inputCanvas.height, currentPad);
                 maskSrc = cv.imread(maskCanvas);
                 cv.cvtColor(maskSrc, mask, cv.COLOR_RGBA2GRAY);
+                releaseCanvas(workCanvas);
+                releaseCanvas(maskCanvas);
             }
 
             cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY);
-
-            // 実験時の処理
-            //cv.cvtColor(src, rgb, cv.COLOR_RGBA2RGB);
-
-            // 入力画像の特徴点・記述子を抽出
             detector.detectAndCompute(gray, mask, keypoints, descriptors);
 
-            /* 実験時の処理
-            const inputKeypoints = [];
-            for (let i = 0; i < keypoints.size(); i++) {
-                const kp = keypoints.get(i);
-                inputKeypoints.push({
-                    x: kp.pt.x - currentPad,
-                    y: kp.pt.y - currentPad
-                });
-            }*/
-
-            // features.json の全候補とマッチング
             const results = savedFeaturesList.map((saved) =>
-                // 実験時の関数呼び出し
-                // 本番用に差し替え
-                //compareDescriptors(saved, descriptors, inputKeypoints)
                 compareDescriptors(saved, descriptors)
             );
 
-            // 一致点数が多い順（同数なら平均距離が小さい順）にソート
             results.sort((a, b) => {
                 if (b.matchCount !== a.matchCount) {
                     return b.matchCount - a.matchCount;
@@ -622,128 +654,18 @@
                 return a.avgDistance - b.avgDistance;
             });
 
-            const best = results[0];
-            const elapsed = (performance.now() - startTime).toFixed(1);
-
-            /* 実験時の処理
-            // 特徴点の可視化（緑＝抽出特徴点）
-            cv.drawKeypoints(rgb, keypoints, dst, new cv.Scalar(0, 255, 0, 255));
-            cv.imshow(pastedCanvas, dst);
-
-            // デバッグ表示：元画像枠（赤点線）＋ 1位と一致した点（赤丸）
-            const ctx = pastedCanvas.getContext('2d');
-            if (currentPad > 0) {
-                ctx.strokeStyle = 'rgba(255, 0, 0, 0.7)';
-                ctx.lineWidth = 1;
-                ctx.setLineDash([4, 4]);
-                ctx.strokeRect(currentPad, currentPad, inputCanvas.width, inputCanvas.height);
-                ctx.setLineDash([]);
-            }
-
-            if (best && best.matchCount > 0) {
-                ctx.strokeStyle = '#ff0000';
-                ctx.lineWidth = 2;
-                best.matchedPoints.forEach((pt) => {
-                    if (!pt) return;
-                    ctx.beginPath();
-                    ctx.arc(pt.x + currentPad, pt.y + currentPad, 6, 0, Math.PI * 2);
-                    ctx.stroke();
-                });
-            }
-
-            pastedMetaEl.textContent =
-                `サイズ: ${inputCanvas.width}×${inputCanvas.height} px / 特徴点数: ${keypoints.size()} / 比較時間: ${elapsed} ms`;
-            */
-
-            renderJudgeResult(results);
-
-            if (best && best.matchCount >= MIN_MATCH_COUNT) {
-                statusEl.textContent = `判定完了！ 1位: ${best.name}（一致 ${best.matchCount}点 / ${elapsed} ms）`;
-            } else {
-                statusEl.textContent = `判定完了（一致する画像が見つかりませんでした / ${elapsed} ms）`;
-            }
-        } catch (err) {
-            console.error(err);
-            statusEl.textContent = '解析中にエラーが発生しました: ' + (err.message || err);
+            const elapsed = performance.now() - startTime;
+            return { results, elapsed };
         } finally {
             if (detector) detector.delete();
             if (src) src.delete();
             if (maskSrc) maskSrc.delete();
             if (mask) mask.delete();
             if (gray) gray.delete();
-            // 実験時の処理
-            //if (rgb) rgb.delete();
             if (keypoints) keypoints.delete();
             if (descriptors) descriptors.delete();
-            // 実験時の処理
-            //if (dst) dst.delete();
         }
     }
-
-    /* 実験時の関数
-       本番用に差し替え
-    function compareDescriptors(savedData, des2, inputKeypoints) {
-        if (!savedData.descriptors || savedData.descriptors.rows < 2 || des2.rows < 2) {
-            return {
-                name: savedData.name,
-                matchCount: 0,
-                avgDistance: Infinity,
-                savedKeypointCount: savedData.keypoints ? savedData.keypoints.length : 0,
-                matchedPoints: []
-            };
-        }
-
-        let des1 = null;
-        let bf = null;
-        let matches = null;
-
-        try {
-            des1 = cv.matFromArray(
-                savedData.descriptors.rows,
-                savedData.descriptors.cols,
-                savedData.descriptors.type,
-                savedData.descriptors.data
-            );
-
-            bf = new cv.BFMatcher(cv.NORM_HAMMING, false);
-            matches = new cv.DMatchVectorVector();
-
-            bf.knnMatch(des2, des1, matches, 2);
-
-            let distanceSum = 0;
-            const matchedPoints = [];
-
-            for (let i = 0; i < matches.size(); i++) {
-                const match = matches.get(i);
-                try {
-                    if (match.size() >= 2) {
-                        const m = match.get(0);
-                        const n = match.get(1);
-
-                        if (m.distance < RATIO_THRESHOLD * n.distance) {
-                            distanceSum += m.distance;
-                            matchedPoints.push(inputKeypoints[m.queryIdx]);
-                        }
-                    }
-                } finally {
-                    if (match && match.delete) match.delete();
-                }
-            }
-
-            const count = matchedPoints.length;
-            return {
-                name: savedData.name,
-                matchCount: count,
-                avgDistance: count > 0 ? distanceSum / count : Infinity,
-                savedKeypointCount: savedData.keypoints ? savedData.keypoints.length : 0,
-                matchedPoints
-            };
-        } finally {
-            if (des1) des1.delete();
-            if (bf) bf.delete();
-            if (matches) matches.delete();
-        }
-    }*/
 
     function compareDescriptors(savedData, des2) {
         if (!savedData.descriptors || savedData.descriptors.rows < 2 || des2.rows < 2) {
@@ -805,66 +727,185 @@
         }
     }
 
-    function renderJudgeResult(results) {
+    // =========================================================
+    // 確信度判定ロジック
+    // =========================================================
+    function isTripleWin(results) {
         const best = results[0];
-        let html = '';
+        if (!best || best.matchCount < CONFIDENT_MIN_MATCH) return false;
+        const secondCount = results[1] ? results[1].matchCount : 0;
+        return secondCount === 0 || best.matchCount >= secondCount * TRIPLE_RATIO;
+    }
 
+    // PCモード（1発判定）用
+    function judgeSingleResult(results) {
+        const best = results[0];
         if (!best || best.matchCount < MIN_MATCH_COUNT) {
-            html += `
-                <div class="no-match">
-                    <strong>判定：一致する画像が見つかりませんでした</strong><br>
-                    <small>（最大一致数: ${best ? best.matchCount : 0} 点 / 判定基準: ${MIN_MATCH_COUNT} 点以上）</small>
-                </div>
-            `;
-        } else {
-            html += `
-                <div class="best-match">
-                    一番近い画像：<strong>${escapeHtml(best.name)}</strong><br>
-                    <span style="font-size: 0.92rem;">
-                        一致した特徴点：<strong>${best.matchCount} 点</strong>（平均距離: ${best.avgDistance.toFixed(1)}）
-                    </span>
-                </div>
-            `;
+            return { confidence: 'none', results };
         }
+        if (isTripleWin(results)) {
+            return { confidence: 'triple', results };
+        }
+        return { confidence: 'low', results };
+    }
 
-        html += `
-            <div class="table-wrap">
-                <table>
-                    <thead>
-                        <tr>
-                            <th>順位</th>
-                            <th>プレビュー</th>
-                            <th>画像</th>
-                            <th>一致数</th>
-                            <th>平均距離</th>
-                            <th>元点数</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-        `;
+    // スマホモード（3枚統合）用
+    function judgeBurstResults(frameEvaluations) {
+        // 3回連続で同じ地図が1位かつ最低ライン超えか
+        const firstWinner = frameEvaluations[0]?.[0];
+        const allSameWinner = Boolean(firstWinner) &&
+            firstWinner.matchCount >= MIN_MATCH_COUNT &&
+            frameEvaluations.every((res) =>
+                res[0] &&
+                res[0].name === firstWinner.name &&
+                res[0].matchCount >= MIN_MATCH_COUNT
+            );
 
-        results.forEach((r, idx) => {
-            const distText = Number.isFinite(r.avgDistance) ? r.avgDistance.toFixed(1) : '-';
-            const isTop3 = idx < 3;
-            const safeName = escapeHtml(r.name);
-
-            const previewHtml = isTop3
-                ? `<img src="${safeName}" alt="${safeName}" style="max-width: 90px; max-height: 70px; display: block; border: 1px solid #ddd; border-radius: 4px; background: #fafafa;" onerror="this.style.display='none'">`
-                : `<span style="color: #aaa; font-size: 12px;">-</span>`;
-
-            html += `
-                <tr class="${idx === 0 && r.matchCount >= MIN_MATCH_COUNT ? 'rank-1' : ''}">
-                    <td>${idx + 1}位</td>
-                    <td>${previewHtml}</td>
-                    <td>${safeName}</td>
-                    <td><strong>${r.matchCount}</strong></td>
-                    <td>${distText}</td>
-                    <td>${r.savedKeypointCount}</td>
-                </tr>
-            `;
+        // 地図ごとに3フレーム分を集計（表示用 matchCount は3回中のベスト値を採用）
+        const statsMap = new Map();
+        frameEvaluations.forEach((results) => {
+            results.forEach((r) => {
+                if (!statsMap.has(r.name)) {
+                    statsMap.set(r.name, {
+                        name: r.name,
+                        totalMatchCount: 0,
+                        bestMatchCount: 0,
+                        bestAvgDistance: Infinity,
+                        savedKeypointCount: r.savedKeypointCount
+                    });
+                }
+                const entry = statsMap.get(r.name);
+                entry.totalMatchCount += r.matchCount;
+                if (
+                    r.matchCount > entry.bestMatchCount ||
+                    (r.matchCount === entry.bestMatchCount && r.avgDistance < entry.bestAvgDistance)
+                ) {
+                    entry.bestMatchCount = r.matchCount;
+                    entry.bestAvgDistance = r.avgDistance;
+                }
+            });
         });
 
-        html += `</tbody></table></div>`;
+        const combined = Array.from(statsMap.values()).sort((a, b) => {
+            if (b.totalMatchCount !== a.totalMatchCount) {
+                return b.totalMatchCount - a.totalMatchCount;
+            }
+            if (b.bestMatchCount !== a.bestMatchCount) {
+                return b.bestMatchCount - a.bestMatchCount;
+            }
+            return a.bestAvgDistance - b.bestAvgDistance;
+        });
+
+        const displayResults = combined.map((c) => ({
+            name: c.name,
+            matchCount: c.bestMatchCount,
+            totalMatchCount: c.totalMatchCount,
+            avgDistance: c.bestAvgDistance,
+            savedKeypointCount: c.savedKeypointCount
+        }));
+
+        const best = displayResults[0];
+        const second = displayResults[1];
+
+        if (!best || best.matchCount < MIN_MATCH_COUNT) {
+            return { confidence: 'none', results: displayResults };
+        }
+
+        // 3回連続1位 ＋ ベストがDOUBLE_MIN_MATCH以上 ＋ 合計で2位の2倍以上なら自信あり
+        const secondTotal = second ? second.totalMatchCount : 0;
+        const isStreakDoubleWin =
+            allSameWinner &&
+            best.matchCount >= DOUBLE_MIN_MATCH &&
+            (secondTotal === 0 || best.totalMatchCount >= secondTotal * DOUBLE_RATIO);
+
+        if (isStreakDoubleWin) {
+            return { confidence: 'streak', results: displayResults };
+        }
+
+        return { confidence: 'low', results: displayResults };
+    }
+
+    // =========================================================
+    // 判定結果の本番UI描画（おちゃらけトーン＋1〜3位）
+    // =========================================================
+    function updateStatusText(judgment, totalElapsed, usedFrames) {
+        const ms = totalElapsed.toFixed(0);
+        const frameNote = usedFrames > 1 ? ` / ${usedFrames}枚解析` : '';
+        const best = judgment.results[0];
+
+        if (judgment.confidence === 'none' || !best) {
+            statusEl.textContent = `判定完了（一致なし / ${ms} ms${frameNote}）`;
+        } else {
+            statusEl.textContent = `判定完了！ 1位: ${best.name}（一致 ${best.matchCount}点 / ${ms} ms${frameNote}）`;
+        }
+    }
+
+    function renderJudgeResult(judgment) {
+        const { confidence, results } = judgment;
+        const best = results[0];
+        const subCandidates = results.slice(1, 3);
+
+        if (confidence === 'none' || !best) {
+            judgeResultEl.innerHTML = `
+                <div class="result-hero is-none">
+                    <div class="result-badge">😵 わからん！！</div>
+                    <div class="result-comment">
+                        どれとも似てなさすぎる……！<br>
+                        緑枠いっぱいに地図を収めるか、ズーム（1.5x / 2.0x）で撮り直してみて！
+                    </div>
+                    <div class="result-hero-meta">
+                        最大一致数：${best ? best.matchCount : 0} 点（判定基準：${MIN_MATCH_COUNT} 点以上）
+                    </div>
+                </div>
+            `;
+            return;
+        }
+
+        let heroClass = 'is-mid';
+        let badgeText = '🤔 ……これか？';
+        let commentText = 'ちょっと自信ない……！ 念のため下の2位・3位とも見比べてみて！';
+
+        if (confidence === 'triple') {
+            heroClass = 'is-high';
+            badgeText = '✨ これでしょ？';
+            commentText = '2位をぶっちぎりで引き離した！ たぶんこれで間違いないやつ！';
+        } else if (confidence === 'streak') {
+            heroClass = 'is-high';
+            badgeText = '🎯 3連続でコレ！これでしょ？';
+            commentText = '3枚撮って全部コイツが1位だったし、まあこれっしょ！';
+        }
+
+        const safeBestName = escapeHtml(best.name);
+        let html = `
+            <div class="result-hero ${heroClass}">
+                <div class="result-badge">${badgeText}</div>
+                <div class="result-comment">${commentText}</div>
+                <img class="result-hero-img" src="${safeBestName}" alt="${safeBestName}" onerror="this.style.display='none'">
+                <div class="result-hero-meta">
+                    <strong>${safeBestName}</strong>（一致 ${best.matchCount} 点）
+                </div>
+            </div>
+        `;
+
+        if (subCandidates.length > 0) {
+            html += `<div class="result-sub-heading">念のため他の候補（2〜3位）</div>`;
+            html += `<div class="result-sub-grid">`;
+            subCandidates.forEach((r, idx) => {
+                const safeName = escapeHtml(r.name);
+                html += `
+                    <div class="result-sub-card">
+                        <img class="result-sub-img" src="${safeName}" alt="${safeName}" onerror="this.style.display='none'">
+                        <div class="result-sub-info">
+                            <div class="result-sub-rank">${idx + 2}位</div>
+                            <div class="result-sub-name">${safeName}</div>
+                            <div class="result-sub-score">一致 ${r.matchCount} 点</div>
+                        </div>
+                    </div>
+                `;
+            });
+            html += `</div>`;
+        }
+
         judgeResultEl.innerHTML = html;
     }
 
