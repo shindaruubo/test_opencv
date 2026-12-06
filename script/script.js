@@ -9,7 +9,7 @@
     const PAD_COLOR = '#000000';
     const RATIO_THRESHOLD = 0.75;     // Lowe's Ratio Test の閾値
 
-    // 確信度判定パラメータ（実機の様子を見て微調整しやすいよう上部に集約）
+    // 確信度判定パラメータ
     const MIN_MATCH_COUNT = 5;        // 最低一致点数（これ未満は一致なし）
     const CONFIDENT_MIN_MATCH = 10;   // トリプルスコアで「自信あり」とみなす最低一致点数
     const TRIPLE_RATIO = 3.0;         // 圧勝倍率（これでしょ？）
@@ -19,6 +19,45 @@
     // スマホ連写（案A）設定
     const BURST_COUNT = 3;            // 先撮り枚数
     const BURST_INTERVAL_MS = 150;    // 撮影間隔（3枚で約0.3秒）
+
+    // ルート状態保存キー
+    const STORAGE_KEY = 'ff14_g18_route_state_v1';
+    const DEFAULT_AREA_ID = 'リビングメモリー';
+    const EXACT_SOLVE_LIMIT = 9;      // 9件以下は100%全探索、10件以上は高速近似へ自動切替
+
+    // 全体マップ画像の座標範囲（ピンの位置がズレる場合はここを微調整）
+    const WORLD_MAP_BOUNDS = {
+        minX: 1.0,
+        maxX: 41.9,
+        minY: 1.0,
+        maxY: 41.9
+    };
+
+    // 地図番号ごとの宝の座標
+    const MAP_COORDS = {
+        1: { x: 9.3, y: 10.6 },
+        2: { x: 10.3, y: 35.9 },
+        3: { x: 18.6, y: 15.8 },
+        4: { x: 20.2, y: 23.0 },
+        5: { x: 25.0, y: 6.9 },
+        6: { x: 31.0, y: 18.1 },
+        7: { x: 38.5, y: 28.1 },
+        8: { x: 35.0, y: 35.3 }
+    };
+
+    // =========================================================
+    // ルート最適化用マスターデータ（拡張対応構造）
+    // =========================================================
+    const MASTER_AREAS = {
+        "リビングメモリー": {
+            displayName: "リビング・メモリー",
+            aetherytes: {
+                "レイノード・メモリス": { x: 21.5, y: 37.3 },
+                "レイノード・ファイア": { x: 34.7, y: 15.7 },
+                "レイノード・ウィンド": { x: 16.4, y: 13.5 }
+            }
+        }
+    };
 
     // =========================================================
     // DOM要素の取得
@@ -37,6 +76,19 @@
 
     const resultAreaEl = document.getElementById('result-area');
     const judgeResultEl = document.getElementById('judgeResult');
+
+    const mapPlotPanelEl = document.getElementById('map-plot-panel');
+    const worldMapImgEl = document.getElementById('world-map-img');
+    const worldMapSvgEl = document.getElementById('world-map-svg');
+    const worldMapMarkersEl = document.getElementById('world-map-markers');
+    const routeSummaryEl = document.getElementById('route-summary');
+    const currentPosDisplayEl = document.getElementById('current-pos-display');
+    const clearCurrentBtn = document.getElementById('clear-current-btn');
+    const routeListEl = document.getElementById('route-list');
+    const telePenaltyInput = document.getElementById('tele-penalty-input');
+    const copyMacroBtn = document.getElementById('copy-macro-btn');
+    const resetRouteBtn = document.getElementById('reset-route-btn');
+
     const scrollTopBtn = document.getElementById('scroll-top-btn');
     const modeToggleBtn = document.getElementById('mode-toggle-btn');
     const zoomBtns = document.querySelectorAll('.zoom-btn');
@@ -52,6 +104,12 @@
     let currentMode = detectMobileDevice() ? 'mobile' : 'pc';
     let cameraZoom = 1.0;
     let isJudging = false;
+
+    // ルート管理用の状態
+    let addedTreasures = [];   // [{ id, mapNo, label, areaId, x, y, name }]
+    let currentLocation = null; // { areaId, x, y, label }
+    let nextTreasureId = 1;
+    let lastCalculatedRoute = { steps: [], totalFee: 0, totalDist: 0, entryAetheryte: null };
 
     // =========================================================
     // 初期化処理（OpenCV.js と ./features.json を並列で待機）
@@ -401,7 +459,6 @@
             bitmap = await createImageBitmap(file);
             resizedCanvas = createResizedCanvas(bitmap, bitmap.width, bitmap.height);
 
-            // 入力欄のキャンバスにもプレビュー表示
             pasteCanvas.width = resizedCanvas.width;
             pasteCanvas.height = resizedCanvas.height;
             pasteCanvas.getContext('2d').drawImage(resizedCanvas, 0, 0);
@@ -445,7 +502,6 @@
             await allReady;
             if (!checkReadyState()) return;
 
-            // ① まず約0.3秒で3枚をサクッと切り出しておく（カメラ固定時間を最小限に）
             snapBtn.textContent = '📸 撮影中...';
             for (let i = 0; i < BURST_COUNT; i++) {
                 statusEl.textContent = `📸 撮影中 (${i + 1}/${BURST_COUNT})... そのままお待ちください`;
@@ -455,7 +511,6 @@
                 }
             }
 
-            // ② 撮影完了！以降はスマホを動かしてもOK
             snapBtn.textContent = '🔍 解析中...';
             const frameEvaluations = [];
             let totalElapsed = 0;
@@ -464,7 +519,6 @@
 
             for (let i = 0; i < frames.length; i++) {
                 statusEl.textContent = `🔍 解析中 (${i + 1}/${BURST_COUNT})... もうスマホを動かしてOKです！`;
-                // 600ms処理で固まる前に1フレーム描画させてUIを更新する
                 await sleep(25);
 
                 const { results, elapsed } = evaluateCanvas(frames[i]);
@@ -472,7 +526,6 @@
                 usedFrames = i + 1;
                 frameEvaluations.push(results);
 
-                // トリプルスコア圧勝が出たら残りのフレームは解析せず即確定！
                 if (isTripleWin(results)) {
                     decidedJudgment = {
                         confidence: 'triple',
@@ -482,7 +535,6 @@
                 }
             }
 
-            // 3枚ともトリプルスコアに届かなかった場合は3枚分を統合判定
             if (!decidedJudgment) {
                 decidedJudgment = judgeBurstResults(frameEvaluations);
             }
@@ -737,7 +789,6 @@
         return secondCount === 0 || best.matchCount >= secondCount * TRIPLE_RATIO;
     }
 
-    // PCモード（1発判定）用
     function judgeSingleResult(results) {
         const best = results[0];
         if (!best || best.matchCount < MIN_MATCH_COUNT) {
@@ -749,9 +800,7 @@
         return { confidence: 'low', results };
     }
 
-    // スマホモード（3枚統合）用
     function judgeBurstResults(frameEvaluations) {
-        // 3回連続で同じ地図が1位かつ最低ライン超えか
         const firstWinner = frameEvaluations[0]?.[0];
         const allSameWinner = Boolean(firstWinner) &&
             firstWinner.matchCount >= MIN_MATCH_COUNT &&
@@ -761,7 +810,6 @@
                 res[0].matchCount >= MIN_MATCH_COUNT
             );
 
-        // 地図ごとに3フレーム分を集計（表示用 matchCount は3回中のベスト値を採用）
         const statsMap = new Map();
         frameEvaluations.forEach((results) => {
             results.forEach((r) => {
@@ -811,7 +859,6 @@
             return { confidence: 'none', results: displayResults };
         }
 
-        // 3回連続1位 ＋ ベストがDOUBLE_MIN_MATCH以上 ＋ 合計で2位の2倍以上なら自信あり
         const secondTotal = second ? second.totalMatchCount : 0;
         const isStreakDoubleWin =
             allSameWinner &&
@@ -826,17 +873,28 @@
     }
 
     // =========================================================
-    // 判定結果の本番UI描画（おちゃらけトーン＋1〜3位）
+    // 判定結果の本番UI描画（おちゃらけトーン＋1〜3位＋追加ボタン）
     // =========================================================
+    function extractMapNumber(name) {
+        const filename = String(name || '').split('/').pop() || '';
+        const match = filename.match(/(\d+)/);
+        return match ? parseInt(match[1], 10) : null;
+    }
+
+    function getCoordInfo(name) {
+        const mapNo = extractMapNumber(name);
+        if (mapNo === null || !MAP_COORDS[mapNo]) return null;
+        return { mapNo, ...MAP_COORDS[mapNo] };
+    }
+
     function updateStatusText(judgment, totalElapsed, usedFrames) {
         const ms = totalElapsed.toFixed(0);
         const frameNote = usedFrames > 1 ? ` / ${usedFrames}枚解析` : '';
-        const best = judgment.results[0];
 
-        if (judgment.confidence === 'none' || !best) {
+        if (judgment.confidence === 'none' || !judgment.results[0]) {
             statusEl.textContent = `判定完了（一致なし / ${ms} ms${frameNote}）`;
         } else {
-            statusEl.textContent = `判定完了！ 1位: ${best.name}（一致 ${best.matchCount}点 / ${ms} ms${frameNote}）`;
+            statusEl.textContent = `判定完了！（${ms} ms${frameNote}）`;
         }
     }
 
@@ -852,9 +910,6 @@
                     <div class="result-comment">
                         どれとも似てなさすぎる……！<br>
                         緑枠いっぱいに地図を収めるか、ズーム（1.5x / 2.0x）で撮り直してみて！
-                    </div>
-                    <div class="result-hero-meta">
-                        最大一致数：${best ? best.matchCount : 0} 点（判定基準：${MIN_MATCH_COUNT} 点以上）
                     </div>
                 </div>
             `;
@@ -876,14 +931,15 @@
         }
 
         const safeBestName = escapeHtml(best.name);
+
         let html = `
-            <div class="result-hero ${heroClass}">
+            <div class="result-hero ${heroClass}" data-candidate-card>
                 <div class="result-badge">${badgeText}</div>
                 <div class="result-comment">${commentText}</div>
-                <img class="result-hero-img" src="${safeBestName}" alt="${safeBestName}" onerror="this.style.display='none'">
-                <div class="result-hero-meta">
-                    <strong>${safeBestName}</strong>（一致 ${best.matchCount} 点）
-                </div>
+                <img class="result-hero-img" src="${safeBestName}" alt="第1候補" onerror="this.style.display='none'">
+                <button type="button" class="decide-btn decide-btn-main" data-name="${safeBestName}" data-default-label="📍 ルートに追加">
+                    📍 ルートに追加
+                </button>
             </div>
         `;
 
@@ -892,13 +948,15 @@
             html += `<div class="result-sub-grid">`;
             subCandidates.forEach((r, idx) => {
                 const safeName = escapeHtml(r.name);
+
                 html += `
-                    <div class="result-sub-card">
-                        <img class="result-sub-img" src="${safeName}" alt="${safeName}" onerror="this.style.display='none'">
+                    <div class="result-sub-card" data-candidate-card>
+                        <img class="result-sub-img" src="${safeName}" alt="${idx + 2}位候補" onerror="this.style.display='none'">
                         <div class="result-sub-info">
                             <div class="result-sub-rank">${idx + 2}位</div>
-                            <div class="result-sub-name">${safeName}</div>
-                            <div class="result-sub-score">一致 ${r.matchCount} 点</div>
+                            <button type="button" class="decide-btn decide-btn-sub" data-name="${safeName}" data-default-label="📍 ルートに追加">
+                                📍 ルートに追加
+                            </button>
                         </div>
                     </div>
                 `;
@@ -907,6 +965,588 @@
         }
 
         judgeResultEl.innerHTML = html;
+    }
+
+    // 「ルートに追加」ボタンのクリック処理（1〜3位共通）
+    judgeResultEl.addEventListener('click', (e) => {
+        const btn = e.target.closest('.decide-btn');
+        if (!btn) return;
+
+        const name = btn.dataset.name;
+        if (!name) return;
+
+        const added = addTreasureToRoute(name);
+        if (!added) return;
+
+        // 選択中カード・ボタンの見た目更新 + 一時フィードバック
+        judgeResultEl.querySelectorAll('[data-candidate-card]').forEach((card) => {
+            card.classList.remove('is-selected');
+        });
+        judgeResultEl.querySelectorAll('.decide-btn').forEach((b) => {
+            b.classList.remove('is-active');
+        });
+
+        const selectedCard = btn.closest('[data-candidate-card]');
+        if (selectedCard) selectedCard.classList.add('is-selected');
+        btn.classList.add('is-active');
+
+        const originalLabel = btn.dataset.defaultLabel || '📍 ルートに追加';
+        btn.textContent = `✅ 追加！（計${addedTreasures.length}枚）`;
+        setTimeout(() => {
+            if (document.body.contains(btn)) {
+                btn.textContent = originalLabel;
+            }
+        }, 1200);
+    });
+
+    // =========================================================
+    // 巡回ルート最適化（第1層：単一エリア内最適化）
+    // =========================================================
+    function calcDist(p1, p2) {
+        return Math.hypot(p1.x - p2.x, p1.y - p2.y);
+    }
+
+    function getIntraMove(fromPos, toPos, aetherytes, telePenalty) {
+        const directDist = calcDist(fromPos, toPos);
+        let bestTele = null;
+        let minTeleDist = Infinity;
+
+        for (const [name, aPos] of Object.entries(aetherytes)) {
+            const d = calcDist(aPos, toPos);
+            if (d < minTeleDist) {
+                minTeleDist = d;
+                bestTele = name;
+            }
+        }
+
+        const viaTeleCost = telePenalty + minTeleDist;
+        if (viaTeleCost < directDist) {
+            return { cost: viaTeleCost, method: 'teleport', aetheryte: bestTele, fee: 100 };
+        }
+        return { cost: directDist, method: 'fly', aetheryte: null, fee: 0 };
+    }
+
+    function getPermutations(arr) {
+        if (arr.length <= 1) return [arr];
+        const result = [];
+        for (let i = 0; i < arr.length; i++) {
+            const rest = arr.slice(0, i).concat(arr.slice(i + 1));
+            for (const p of getPermutations(rest)) {
+                result.push([arr[i], ...p]);
+            }
+        }
+        return result;
+    }
+
+    // 指定した並び順でのステップとコストを計算
+    function evaluateOrder(order, startCandidate, aetherytes, telePenalty) {
+        let cost = 0;
+        let intraFee = 0;
+        const steps = [];
+
+        let firstMove;
+        if (startCandidate.type === 'current') {
+            firstMove = getIntraMove(startCandidate.pos, order[0], aetherytes, telePenalty);
+        } else {
+            firstMove = { cost: calcDist(startCandidate.pos, order[0]), method: 'area_entry', aetheryte: startCandidate.name, fee: 0 };
+        }
+        cost += firstMove.cost;
+        intraFee += firstMove.fee;
+        steps.push({ treasure: order[0], move: firstMove });
+
+        for (let i = 0; i < order.length - 1; i++) {
+            const mv = getIntraMove(order[i], order[i + 1], aetherytes, telePenalty);
+            cost += mv.cost;
+            intraFee += mv.fee;
+            steps.push({ treasure: order[i + 1], move: mv });
+        }
+
+        return { cost, intraFee, steps };
+    }
+
+    // 10件以上の安全用：貪欲法 + 2-opt近似
+    function buildGreedyOrder(targets, startPos, aetherytes, telePenalty) {
+        const remaining = [...targets];
+        const order = [];
+        let cur = startPos;
+
+        while (remaining.length > 0) {
+            let bestIdx = 0;
+            let bestCost = Infinity;
+            for (let i = 0; i < remaining.length; i++) {
+                const mv = getIntraMove(cur, remaining[i], aetherytes, telePenalty);
+                if (mv.cost < bestCost) {
+                    bestCost = mv.cost;
+                    bestIdx = i;
+                }
+            }
+            const picked = remaining.splice(bestIdx, 1)[0];
+            order.push(picked);
+            cur = picked;
+        }
+        return order;
+    }
+
+    function solveArea(areaId, targets, startPos, telePenalty) {
+        if (targets.length === 0) {
+            return { areaId, entryAetheryte: null, steps: [], moveCost: 0, intraFee: 0 };
+        }
+
+        const area = MASTER_AREAS[areaId];
+        const aetherytes = area.aetherytes;
+
+        const startCandidates = startPos
+            ? [{ type: 'current', name: '現在地', pos: startPos }]
+            : Object.entries(aetherytes).map(([name, pos]) => ({ type: 'aetheryte', name, pos }));
+
+        let bestTotalCost = Infinity;
+        let bestSteps = null;
+        let bestIntraFee = 0;
+
+        if (targets.length <= EXACT_SOLVE_LIMIT) {
+            const perms = getPermutations(targets);
+            for (const sc of startCandidates) {
+                for (const perm of perms) {
+                    const res = evaluateOrder(perm, sc, aetherytes, telePenalty);
+                    if (res.cost < bestTotalCost) {
+                        bestTotalCost = res.cost;
+                        bestSteps = res.steps;
+                        bestIntraFee = res.intraFee;
+                    }
+                }
+            }
+        } else {
+            // 10件以上はフリーズ防止のため貪欲＋2-opt近似
+            for (const sc of startCandidates) {
+                let order = buildGreedyOrder(targets, sc.pos, aetherytes, telePenalty);
+                let bestRes = evaluateOrder(order, sc, aetherytes, telePenalty);
+                let improved = true;
+
+                while (improved) {
+                    improved = false;
+                    for (let i = 0; i < order.length - 1; i++) {
+                        for (let j = i + 1; j < order.length; j++) {
+                            const candidate = [
+                                ...order.slice(0, i),
+                                ...order.slice(i, j + 1).reverse(),
+                                ...order.slice(j + 1)
+                            ];
+                            const candRes = evaluateOrder(candidate, sc, aetherytes, telePenalty);
+                            if (candRes.cost + 1e-9 < bestRes.cost) {
+                                order = candidate;
+                                bestRes = candRes;
+                                improved = true;
+                            }
+                        }
+                    }
+                }
+
+                if (bestRes.cost < bestTotalCost) {
+                    bestTotalCost = bestRes.cost;
+                    bestSteps = bestRes.steps;
+                    bestIntraFee = bestRes.intraFee;
+                }
+            }
+        }
+
+        return {
+            areaId,
+            entryAetheryte: startPos ? null : bestSteps[0].move.aetheryte,
+            steps: bestSteps,
+            moveCost: bestTotalCost,
+            intraFee: bestIntraFee
+        };
+    }
+
+    function planCurrentAreaRoute() {
+        if (addedTreasures.length === 0) {
+            return { steps: [], totalFee: 0, totalDist: 0, entryAetheryte: null };
+        }
+        const telePenalty = Math.max(0, parseFloat(telePenaltyInput.value) || 0);
+        const solved = solveArea(DEFAULT_AREA_ID, addedTreasures, currentLocation, telePenalty);
+        return {
+            steps: solved.steps,
+            totalFee: solved.intraFee,
+            totalDist: solved.moveCost,
+            entryAetheryte: solved.entryAetheryte
+        };
+    }
+
+    // =========================================================
+    // リスト管理（追加・削除・消化・保存）
+    // =========================================================
+    function saveRouteState() {
+        try {
+            const payload = {
+                addedTreasures,
+                currentLocation,
+                nextTreasureId,
+                telePenalty: telePenaltyInput ? telePenaltyInput.value : '6.0'
+            };
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+        } catch (err) {
+            console.warn('状態保存をスキップしました:', err);
+        }
+    }
+
+    function loadRouteState() {
+        try {
+            const raw = localStorage.getItem(STORAGE_KEY);
+            if (!raw) return;
+            const parsed = JSON.parse(raw);
+
+            if (Array.isArray(parsed.addedTreasures)) {
+                addedTreasures = parsed.addedTreasures.filter((t) =>
+                    t && typeof t.x === 'number' && typeof t.y === 'number'
+                );
+            }
+            if (parsed.currentLocation && typeof parsed.currentLocation.x === 'number') {
+                currentLocation = parsed.currentLocation;
+            }
+            if (typeof parsed.nextTreasureId === 'number' && parsed.nextTreasureId > 0) {
+                nextTreasureId = parsed.nextTreasureId;
+            } else {
+                const maxId = addedTreasures.reduce((m, t) => Math.max(m, t.id || 0), 0);
+                nextTreasureId = maxId + 1;
+            }
+            if (parsed.telePenalty !== undefined && telePenaltyInput) {
+                telePenaltyInput.value = parsed.telePenalty;
+            }
+        } catch (err) {
+            console.warn('保存データの読み込みに失敗しました:', err);
+        }
+    }
+
+    function addTreasureToRoute(name) {
+        const coord = getCoordInfo(name);
+        if (!coord) {
+            alert(`地図番号に対応する座標が見つかりませんでした（${name}）`);
+            return false;
+        }
+
+        const item = {
+            id: nextTreasureId++,
+            mapNo: coord.mapNo,
+            label: `地図#${coord.mapNo}`,
+            areaId: DEFAULT_AREA_ID,
+            x: coord.x,
+            y: coord.y,
+            name
+        };
+
+        addedTreasures.push(item);
+        saveRouteState();
+        recalculateAndRenderRoute({ scrollToMap: true });
+        return true;
+    }
+
+    function removeTreasureById(treasureId) {
+        const idx = addedTreasures.findIndex((t) => t.id === treasureId);
+        if (idx === -1) return;
+        addedTreasures.splice(idx, 1);
+        saveRouteState();
+        recalculateAndRenderRoute();
+    }
+
+    function markTreasureDoneById(treasureId) {
+        const idx = addedTreasures.findIndex((t) => t.id === treasureId);
+        if (idx === -1) return;
+        const done = addedTreasures.splice(idx, 1)[0];
+        currentLocation = {
+            areaId: done.areaId,
+            x: done.x,
+            y: done.y,
+            label: `${done.label} (${done.x.toFixed(1)}, ${done.y.toFixed(1)})`
+        };
+        saveRouteState();
+        recalculateAndRenderRoute();
+    }
+
+    function clearCurrentLocation() {
+        currentLocation = null;
+        saveRouteState();
+        recalculateAndRenderRoute();
+    }
+
+    function resetAllRoute() {
+        if (addedTreasures.length === 0 && !currentLocation) return;
+        if (!confirm('追加した地図リストと現在地をすべて消去しますか？')) return;
+
+        addedTreasures = [];
+        currentLocation = null;
+        nextTreasureId = 1;
+        saveRouteState();
+        recalculateAndRenderRoute();
+    }
+
+    // =========================================================
+    // マップ描画 & リスト描画
+    // =========================================================
+    function coordToPercent(x, y) {
+        const xPct = ((x - WORLD_MAP_BOUNDS.minX) / (WORLD_MAP_BOUNDS.maxX - WORLD_MAP_BOUNDS.minX)) * 100;
+        const yPct = ((y - WORLD_MAP_BOUNDS.minY) / (WORLD_MAP_BOUNDS.maxY - WORLD_MAP_BOUNDS.minY)) * 100;
+        return {
+            xPct: Math.max(0, Math.min(100, xPct)),
+            yPct: Math.max(0, Math.min(100, yPct))
+        };
+    }
+
+    // 同一座標の地図が複数ある場合に少しオフセットして重なりを防ぐ
+    function computePinPositions(steps) {
+        const keyMap = new Map();
+        steps.forEach((s, idx) => {
+            const key = `${s.treasure.x.toFixed(2)},${s.treasure.y.toFixed(2)}`;
+            if (!keyMap.has(key)) keyMap.set(key, []);
+            keyMap.get(key).push(idx);
+        });
+
+        return steps.map((s, idx) => {
+            const base = coordToPercent(s.treasure.x, s.treasure.y);
+            const key = `${s.treasure.x.toFixed(2)},${s.treasure.y.toFixed(2)}`;
+            const group = keyMap.get(key);
+            if (!group || group.length <= 1) {
+                return base;
+            }
+            const posInGroup = group.indexOf(idx);
+            const angle = (Math.PI * 2 * posInGroup) / group.length - Math.PI / 2;
+            const radiusPct = 1.6;
+            return {
+                xPct: Math.max(0, Math.min(100, base.xPct + Math.cos(angle) * radiusPct)),
+                yPct: Math.max(0, Math.min(100, base.yPct + Math.sin(angle) * radiusPct))
+            };
+        });
+    }
+
+    function drawWorldMapOverlay(route) {
+        const area = MASTER_AREAS[DEFAULT_AREA_ID];
+        const svgW = worldMapImgEl.naturalWidth || 1000;
+        const svgH = worldMapImgEl.naturalHeight || 1000;
+
+        worldMapSvgEl.setAttribute('viewBox', `0 0 ${svgW} ${svgH}`);
+
+        const strokeScale = Math.max(svgW, svgH) / 600;
+        const lineW = 3.2 * strokeScale;
+        const outlineW = 6.0 * strokeScale;
+        const dashStr = `${7 * strokeScale} ${5 * strokeScale}`;
+
+        // 矢印マーカー定義
+        let svgHtml = `
+            <defs>
+                <marker id="arrow-fly" viewBox="0 0 10 10" refX="7.5" refY="5"
+                    markerWidth="4.2" markerHeight="4.2" orient="auto-start-reverse">
+                    <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#2563eb" stroke="#ffffff" stroke-width="1" />
+                </marker>
+                <marker id="arrow-tele" viewBox="0 0 10 10" refX="7.5" refY="5"
+                    markerWidth="4.2" markerHeight="4.2" orient="auto-start-reverse">
+                    <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#9333ea" stroke="#ffffff" stroke-width="1" />
+                </marker>
+            </defs>
+        `;
+
+        const steps = route.steps;
+        const pinPositions = computePinPositions(steps);
+
+        // 経路ライン描画
+        let prevPct = currentLocation ? coordToPercent(currentLocation.x, currentLocation.y) : null;
+
+        steps.forEach((step, idx) => {
+            const mv = step.move;
+            const toPct = pinPositions[idx];
+            const isTele = mv.method === 'teleport' || mv.method === 'area_entry';
+            const fromPct = mv.aetheryte
+                ? coordToPercent(area.aetherytes[mv.aetheryte].x, area.aetherytes[mv.aetheryte].y)
+                : prevPct;
+
+            if (fromPct) {
+                const x1 = (fromPct.xPct / 100) * svgW;
+                const y1 = (fromPct.yPct / 100) * svgH;
+                const x2 = (toPct.xPct / 100) * svgW;
+                const y2 = (toPct.yPct / 100) * svgH;
+
+                // 線が短すぎないときだけ描画
+                if (Math.hypot(x2 - x1, y2 - y1) > 2) {
+                    const color = isTele ? '#9333ea' : '#2563eb';
+                    const dashAttr = isTele ? `stroke-dasharray="${dashStr}"` : '';
+                    const markerAttr = isTele ? 'url(#arrow-tele)' : 'url(#arrow-fly)';
+
+                    // 白い縁取り下敷き
+                    svgHtml += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}"
+                        stroke="rgba(255,255,255,0.85)" stroke-width="${outlineW.toFixed(1)}"
+                        stroke-linecap="round" ${dashAttr} />`;
+
+                    // メイン線＋矢印
+                    svgHtml += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}"
+                        stroke="${color}" stroke-width="${lineW.toFixed(1)}"
+                        stroke-linecap="round" ${dashAttr} marker-end="${markerAttr}" />`;
+                }
+            }
+
+            prevPct = toPct;
+        });
+
+        worldMapSvgEl.innerHTML = svgHtml;
+
+        // マーカー（エーテライト・現在地・番号ピン）描画
+        let markersHtml = '';
+
+        for (const [aName, aPos] of Object.entries(area.aetherytes)) {
+            const pct = coordToPercent(aPos.x, aPos.y);
+            markersHtml += `<div class="map-aetheryte" title="${escapeHtml(aName)}" style="left:${pct.xPct}%; top:${pct.yPct}%;">▲</div>`;
+        }
+
+        if (currentLocation) {
+            const curPct = coordToPercent(currentLocation.x, currentLocation.y);
+            markersHtml += `<div class="map-current-pin" title="現在地" style="left:${curPct.xPct}%; top:${curPct.yPct}%;">★</div>`;
+        }
+
+        steps.forEach((step, idx) => {
+            const pct = pinPositions[idx];
+            const isNext = idx === 0;
+            const t = step.treasure;
+            markersHtml += `
+                <div class="map-pin-numbered ${isNext ? 'is-next' : ''}"
+                    title="${idx + 1}. ${escapeHtml(t.label)} (${t.x.toFixed(1)}, ${t.y.toFixed(1)})"
+                    style="left:${pct.xPct}%; top:${pct.yPct}%;">${idx + 1}</div>
+            `;
+        });
+
+        worldMapMarkersEl.innerHTML = markersHtml;
+    }
+
+    function renderRouteList(route) {
+        const steps = route.steps;
+
+        currentPosDisplayEl.textContent = currentLocation
+            ? `現在地: ${currentLocation.label}`
+            : '現在地: 未設定（最短の始点を自動計算）';
+        clearCurrentBtn.style.display = currentLocation ? 'inline-block' : 'none';
+
+        if (steps.length === 0) {
+            routeSummaryEl.textContent = currentLocation
+                ? '未消化の地図はありません（上の判定から次の地図を追加できます）'
+                : '地図がまだ追加されていません';
+            routeListEl.innerHTML = `<div class="route-empty">上の判定結果から「📍 ルートに追加」を押すと、ここに最短順のリストが表示されます。</div>`;
+            copyMacroBtn.disabled = true;
+            return;
+        }
+
+        copyMacroBtn.disabled = false;
+        routeSummaryEl.textContent = `残り ${steps.length}箇所 | 推定テレポ代: ${route.totalFee} ギル | 移動コスト指標: ${route.totalDist.toFixed(1)}`;
+
+        let listHtml = '';
+        steps.forEach((step, idx) => {
+            const t = step.treasure;
+            const mv = step.move;
+            const isTele = mv.method === 'teleport' || mv.method === 'area_entry';
+            const isNext = idx === 0;
+
+            let moveBadgeHtml = `<span class="route-move-badge is-fly">マウント直行</span>`;
+            if (mv.method === 'area_entry') {
+                moveBadgeHtml = `<span class="route-move-badge is-tele">スタート▶ ${escapeHtml(mv.aetheryte)}</span>`;
+            } else if (mv.method === 'teleport') {
+                moveBadgeHtml = `<span class="route-move-badge is-tele">テレポ▶ ${escapeHtml(mv.aetheryte)} (100G)</span>`;
+            }
+
+            listHtml += `
+                <div class="route-card ${isNext ? 'is-next' : ''} ${isTele ? 'is-teleport' : ''}">
+                    <div class="route-card-info">
+                        <div class="route-card-top">
+                            <span class="route-order-badge">${idx + 1}</span>
+                            <strong>${escapeHtml(t.label)}</strong>
+                            <span class="route-coord">(X:${t.x.toFixed(1)}, Y:${t.y.toFixed(1)})</span>
+                        </div>
+                        <div>${moveBadgeHtml}</div>
+                    </div>
+                    <div class="route-card-actions">
+                        <button type="button" class="route-btn route-btn-done" data-action="done" data-id="${t.id}" title="掘り終わった（ここを現在地にして次へ）">✅ 消化</button>
+                        <button type="button" class="route-btn route-btn-del" data-action="delete" data-id="${t.id}" title="この地図をリストから消す">🗑 削除</button>
+                    </div>
+                </div>
+            `;
+        });
+
+        routeListEl.innerHTML = listHtml;
+    }
+
+    function recalculateAndRenderRoute(options = {}) {
+        const shouldShowPanel = addedTreasures.length > 0 || Boolean(currentLocation);
+        if (!shouldShowPanel) {
+            mapPlotPanelEl.style.display = 'none';
+            lastCalculatedRoute = { steps: [], totalFee: 0, totalDist: 0, entryAetheryte: null };
+            return;
+        }
+
+        lastCalculatedRoute = planCurrentAreaRoute();
+        mapPlotPanelEl.style.display = 'flex';
+
+        renderRouteList(lastCalculatedRoute);
+        drawWorldMapOverlay(lastCalculatedRoute);
+
+        if (options.scrollToMap) {
+            requestAnimationFrame(() => {
+                mapPlotPanelEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            });
+        }
+    }
+
+    // リスト内の個別ボタン（消化 / 削除）イベント
+    routeListEl.addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-action]');
+        if (!btn) return;
+        const id = Number(btn.dataset.id);
+        if (!id) return;
+
+        if (btn.dataset.action === 'done') {
+            markTreasureDoneById(id);
+        } else if (btn.dataset.action === 'delete') {
+            removeTreasureById(id);
+        }
+    });
+
+    // テレポ換算ロス(α)変更
+    telePenaltyInput.addEventListener('change', () => {
+        saveRouteState();
+        recalculateAndRenderRoute();
+    });
+
+    // 現在地リセット
+    clearCurrentBtn.addEventListener('click', clearCurrentLocation);
+
+    // 全消去
+    resetRouteBtn.addEventListener('click', resetAllRoute);
+
+    // PTマクロコピー
+    copyMacroBtn.addEventListener('click', async () => {
+        if (!lastCalculatedRoute.steps.length) return;
+        const areaName = MASTER_AREAS[DEFAULT_AREA_ID].displayName;
+        const lines = lastCalculatedRoute.steps.map((s, i) => {
+            const t = s.treasure;
+            const tele = s.move.aetheryte ? ` [${s.move.aetheryte}]` : '';
+            return `/p ${i + 1}. ${t.label} ${areaName}(${t.x.toFixed(1)}, ${t.y.toFixed(1)})${tele}`;
+        });
+        try {
+            await navigator.clipboard.writeText(lines.join('\n'));
+            const prev = copyMacroBtn.textContent;
+            copyMacroBtn.textContent = '✅ コピーしました！';
+            setTimeout(() => {
+                copyMacroBtn.textContent = prev;
+            }, 1400);
+        } catch (err) {
+            alert('クリップボードへのコピーに失敗しました: ' + (err.message || err));
+        }
+    });
+
+    // 画像読み込み完了時に正確なアスペクト比でSVGを再描画
+    worldMapImgEl.addEventListener('load', () => {
+        if (addedTreasures.length > 0 || currentLocation) {
+            drawWorldMapOverlay(lastCalculatedRoute);
+        }
+    });
+
+    // 起動時に保存済みリストがあれば復元表示
+    loadRouteState();
+    if (addedTreasures.length > 0 || currentLocation) {
+        recalculateAndRenderRoute();
     }
 
     function escapeHtml(str) {
