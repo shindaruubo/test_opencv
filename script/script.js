@@ -65,11 +65,13 @@
     const statusEl = document.getElementById('status');
     const jsonStatusEl = document.getElementById('json-status');
 
+    const cameraPanelEl = document.getElementById('camera-panel');
     const video = document.getElementById('video');
     const guideBox = document.getElementById('guide-box');
     const cameraMsgEl = document.getElementById('camera-msg');
     const snapBtn = document.getElementById('snap');
     const snapBtnDefaultText = snapBtn.textContent;
+    const cameraToggleBtn = document.getElementById('camera-toggle-btn');
 
     const fileInput = document.getElementById('file_input');
     const pasteCanvas = document.getElementById('paste_canvas');
@@ -103,10 +105,11 @@
     let currentStream = null;
     let currentMode = detectMobileDevice() ? 'mobile' : 'pc';
     let cameraZoom = 1.0;
+    let isCameraPaused = false;
     let isJudging = false;
 
     // ルート管理用の状態
-    let addedTreasures = [];   // [{ id, mapNo, label, areaId, x, y, name }]
+    let addedTreasures = [];    // [{ id, mapNo, label, areaId, x, y, name }]
     let currentLocation = null; // { areaId, x, y, label }
     let nextTreasureId = 1;
     let lastCalculatedRoute = { steps: [], totalFee: 0, totalDist: 0, entryAetheryte: null };
@@ -159,9 +162,7 @@
 
     const allReady = Promise.all([cvReady, jsonReady]).then(() => {
         if (isCvReady && isJsonReady) {
-            statusEl.textContent = currentMode === 'mobile'
-                ? '準備完了！カメラで地図を撮影してください。'
-                : '準備完了！画像を貼り付け（Ctrl+V）または選択してください。';
+            statusEl.textContent = getReadyStatusMessage();
         } else if (isCvReady && !isJsonReady) {
             statusEl.textContent = '地図データの読み込みに失敗しました。ページを再読み込みしてください。';
         }
@@ -170,11 +171,20 @@
         statusEl.textContent = '初期化エラー: ' + (err.message || err);
     });
 
+    function getReadyStatusMessage() {
+        if (currentMode === 'mobile') {
+            return isCameraPaused
+                ? 'カメラ一時停止中（必要なときに再開できます）'
+                : '準備完了！カメラで地図を撮影してください。';
+        }
+        return '準備完了！画像を貼り付け（Ctrl+V）または選択してください。';
+    }
+
     // =========================================================
-    // カメラの起動（スマホは強制的に背面、PCは通常カメラ）
+    // カメラの起動・一時停止・再開
     // =========================================================
     async function startCamera() {
-        if (currentStream) return;
+        if (currentStream || isCameraPaused) return;
         cameraMsgEl.style.display = 'none';
         snapBtn.disabled = false;
 
@@ -211,6 +221,55 @@
                 snapBtn.disabled = true;
             }
         }
+    }
+
+    function updateCameraPauseUI() {
+        if (cameraPanelEl) {
+            cameraPanelEl.classList.toggle('is-camera-paused', isCameraPaused);
+        }
+        if (cameraToggleBtn) {
+            cameraToggleBtn.textContent = isCameraPaused
+                ? '▶ カメラを再開する'
+                : '⏸ カメラを一時停止（節電）';
+        }
+    }
+
+    function pauseCamera() {
+        if (isJudging || isCameraPaused) return;
+        isCameraPaused = true;
+        stopCamera();
+        updateCameraPauseUI();
+        if (isCvReady && isJsonReady) {
+            statusEl.textContent = getReadyStatusMessage();
+        }
+    }
+
+    async function resumeCamera() {
+        if (isJudging || !isCameraPaused) return;
+        isCameraPaused = false;
+        updateCameraPauseUI();
+        if (cameraToggleBtn) cameraToggleBtn.disabled = true;
+
+        try {
+            await startCamera();
+            fitVideoToStage();
+            if (isCvReady && isJsonReady) {
+                statusEl.textContent = getReadyStatusMessage();
+            }
+        } finally {
+            if (cameraToggleBtn) cameraToggleBtn.disabled = false;
+        }
+    }
+
+    if (cameraToggleBtn) {
+        cameraToggleBtn.addEventListener('click', () => {
+            if (isJudging) return;
+            if (isCameraPaused) {
+                resumeCamera();
+            } else {
+                pauseCamera();
+            }
+        });
     }
 
     applyMode(currentMode);
@@ -285,7 +344,7 @@
     let isResumingCamera = false;
 
     async function handleCameraResume() {
-        if (currentMode !== 'mobile' || isResumingCamera) return;
+        if (currentMode !== 'mobile' || isCameraPaused || isResumingCamera) return;
         isResumingCamera = true;
 
         try {
@@ -330,16 +389,18 @@
         document.body.classList.add(mode === 'mobile' ? 'mode-mobile' : 'mode-pc');
 
         if (mode === 'mobile') {
+            isCameraPaused = false;
+            updateCameraPauseUI();
             if (modeToggleBtn) modeToggleBtn.textContent = '📋 PC用（貼り付け）に切替';
             await startCamera();
             if (isCvReady && isJsonReady) {
-                statusEl.textContent = '準備完了！カメラで地図を撮影してください。';
+                statusEl.textContent = getReadyStatusMessage();
             }
         } else {
             if (modeToggleBtn) modeToggleBtn.textContent = '📷 スマホ用（カメラ）に切替';
             stopCamera();
             if (isCvReady && isJsonReady) {
-                statusEl.textContent = '準備完了！画像を貼り付け（Ctrl+V）または選択してください。';
+                statusEl.textContent = getReadyStatusMessage();
             }
         }
     }
@@ -470,7 +531,7 @@
             const judgment = judgeSingleResult(results);
 
             renderJudgeResult(judgment);
-            updateStatusText(judgment, elapsed, 1);
+            updateStatusText(judgment, elapsed);
             scrollToResult();
         } catch (err) {
             console.error(err);
@@ -488,7 +549,7 @@
     // カメラ撮影（案A：先に3枚確保 → 順次判定＆早期確定）
     // =========================================================
     snapBtn.addEventListener('click', async () => {
-        if (isJudging) return;
+        if (isJudging || isCameraPaused) return;
         if (!video.videoWidth || !video.videoHeight) {
             alert('カメラ映像がまだ準備できていません');
             return;
@@ -496,6 +557,7 @@
 
         isJudging = true;
         snapBtn.disabled = true;
+        if (cameraToggleBtn) cameraToggleBtn.disabled = true;
         const frames = [];
 
         try {
@@ -515,15 +577,13 @@
             const frameEvaluations = [];
             let totalElapsed = 0;
             let decidedJudgment = null;
-            let usedFrames = 0;
 
             for (let i = 0; i < frames.length; i++) {
-                statusEl.textContent = `🔍 解析中 (${i + 1}/${BURST_COUNT})... もうスマホを動かしてOKです！`;
+                statusEl.textContent = `🔍 解析中... もうスマホを動かしてOKです！`;
                 await sleep(25);
 
                 const { results, elapsed } = evaluateCanvas(frames[i]);
                 totalElapsed += elapsed;
-                usedFrames = i + 1;
                 frameEvaluations.push(results);
 
                 if (isTripleWin(results)) {
@@ -540,7 +600,7 @@
             }
 
             renderJudgeResult(decidedJudgment);
-            updateStatusText(decidedJudgment, totalElapsed, usedFrames);
+            updateStatusText(decidedJudgment, totalElapsed);
             scrollToResult();
         } catch (err) {
             console.error(err);
@@ -549,6 +609,7 @@
             frames.forEach(releaseCanvas);
             snapBtn.textContent = snapBtnDefaultText;
             snapBtn.disabled = !currentStream;
+            if (cameraToggleBtn) cameraToggleBtn.disabled = false;
             isJudging = false;
         }
     });
@@ -887,14 +948,13 @@
         return { mapNo, ...MAP_COORDS[mapNo] };
     }
 
-    function updateStatusText(judgment, totalElapsed, usedFrames) {
+    function updateStatusText(judgment, totalElapsed) {
         const ms = totalElapsed.toFixed(0);
-        const frameNote = usedFrames > 1 ? ` / ${usedFrames}枚解析` : '';
 
         if (judgment.confidence === 'none' || !judgment.results[0]) {
-            statusEl.textContent = `判定完了（一致なし / ${ms} ms${frameNote}）`;
+            statusEl.textContent = `判定完了（一致なし / ${ms} ms）`;
         } else {
-            statusEl.textContent = `判定完了！（${ms} ms${frameNote}）`;
+            statusEl.textContent = `判定完了！（${ms} ms）`;
         }
     }
 
@@ -918,16 +978,16 @@
 
         let heroClass = 'is-mid';
         let badgeText = '🤔 ……これか？';
-        let commentText = 'ちょっと自信ない……！ 念のため下の2位・3位とも見比べてみて！';
+        let commentText = 'ちょっと自信ない……！ 下の他の候補とも見比べてみて！';
 
         if (confidence === 'triple') {
             heroClass = 'is-high';
             badgeText = '✨ これでしょ？';
-            commentText = '2位をぶっちぎりで引き離した！ たぶんこれで間違いないやつ！';
+            commentText = 'たぶんこれで間違いないやつ！';
         } else if (confidence === 'streak') {
             heroClass = 'is-high';
-            badgeText = '🎯 3連続でコレ！これでしょ？';
-            commentText = '3枚撮って全部コイツが1位だったし、まあこれっしょ！';
+            badgeText = '🎯 これじゃない？';
+            commentText = 'かなり自信あり！ まあこれっしょ！';
         }
 
         const safeBestName = escapeHtml(best.name);
@@ -937,24 +997,24 @@
                 <div class="result-badge">${badgeText}</div>
                 <div class="result-comment">${commentText}</div>
                 <img class="result-hero-img" src="${safeBestName}" alt="第1候補" onerror="this.style.display='none'">
-                <button type="button" class="decide-btn decide-btn-main" data-name="${safeBestName}" data-default-label="📍 ルートに追加">
+                <button type="button" class="decide-btn decide-btn-main" data-name="${safeBestName}">
                     📍 ルートに追加
                 </button>
             </div>
         `;
 
         if (subCandidates.length > 0) {
-            html += `<div class="result-sub-heading">念のため他の候補（2〜3位）</div>`;
+            html += `<div class="result-sub-heading">他の候補</div>`;
             html += `<div class="result-sub-grid">`;
             subCandidates.forEach((r, idx) => {
                 const safeName = escapeHtml(r.name);
 
                 html += `
                     <div class="result-sub-card" data-candidate-card>
-                        <img class="result-sub-img" src="${safeName}" alt="${idx + 2}位候補" onerror="this.style.display='none'">
+                        <img class="result-sub-img" src="${safeName}" alt="候補${idx + 2}" onerror="this.style.display='none'">
                         <div class="result-sub-info">
-                            <div class="result-sub-rank">${idx + 2}位</div>
-                            <button type="button" class="decide-btn decide-btn-sub" data-name="${safeName}" data-default-label="📍 ルートに追加">
+                            <div class="result-sub-rank">候補 ${idx + 2}</div>
+                            <button type="button" class="decide-btn decide-btn-sub" data-name="${safeName}">
                                 📍 ルートに追加
                             </button>
                         </div>
@@ -978,25 +1038,15 @@
         const added = addTreasureToRoute(name);
         if (!added) return;
 
-        // 選択中カード・ボタンの見た目更新 + 一時フィードバック
-        judgeResultEl.querySelectorAll('[data-candidate-card]').forEach((card) => {
-            card.classList.remove('is-selected');
-        });
-        judgeResultEl.querySelectorAll('.decide-btn').forEach((b) => {
-            b.classList.remove('is-active');
-        });
+        const coord = getCoordInfo(name);
+        const label = coord ? `地図#${coord.mapNo}` : '地図';
 
-        const selectedCard = btn.closest('[data-candidate-card]');
-        if (selectedCard) selectedCard.classList.add('is-selected');
-        btn.classList.add('is-active');
-
-        const originalLabel = btn.dataset.defaultLabel || '📍 ルートに追加';
-        btn.textContent = `✅ 追加！（計${addedTreasures.length}枚）`;
-        setTimeout(() => {
-            if (document.body.contains(btn)) {
-                btn.textContent = originalLabel;
-            }
-        }, 1200);
+        // 3つの候補を非表示にして、追加完了メッセージのみ表示
+        judgeResultEl.innerHTML = `
+            <div class="result-added-notice">
+                ✅ ${escapeHtml(label)} をルートに追加しました！（現在 ${addedTreasures.length}枚）
+            </div>
+        `;
     });
 
     // =========================================================
@@ -1038,7 +1088,6 @@
         return result;
     }
 
-    // 指定した並び順でのステップとコストを計算
     function evaluateOrder(order, startCandidate, aetherytes, telePenalty) {
         let cost = 0;
         let intraFee = 0;
@@ -1116,7 +1165,6 @@
                 }
             }
         } else {
-            // 10件以上はフリーズ防止のため貪欲＋2-opt近似
             for (const sc of startCandidates) {
                 let order = buildGreedyOrder(targets, sc.pos, aetherytes, telePenalty);
                 let bestRes = evaluateOrder(order, sc, aetherytes, telePenalty);
@@ -1329,7 +1377,6 @@
         const outlineW = 6.0 * strokeScale;
         const dashStr = `${7 * strokeScale} ${5 * strokeScale}`;
 
-        // 矢印マーカー定義
         let svgHtml = `
             <defs>
                 <marker id="arrow-fly" viewBox="0 0 10 10" refX="7.5" refY="5"
@@ -1346,7 +1393,6 @@
         const steps = route.steps;
         const pinPositions = computePinPositions(steps);
 
-        // 経路ライン描画
         let prevPct = currentLocation ? coordToPercent(currentLocation.x, currentLocation.y) : null;
 
         steps.forEach((step, idx) => {
@@ -1363,18 +1409,15 @@
                 const x2 = (toPct.xPct / 100) * svgW;
                 const y2 = (toPct.yPct / 100) * svgH;
 
-                // 線が短すぎないときだけ描画
                 if (Math.hypot(x2 - x1, y2 - y1) > 2) {
                     const color = isTele ? '#9333ea' : '#2563eb';
                     const dashAttr = isTele ? `stroke-dasharray="${dashStr}"` : '';
                     const markerAttr = isTele ? 'url(#arrow-tele)' : 'url(#arrow-fly)';
 
-                    // 白い縁取り下敷き
                     svgHtml += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}"
                         stroke="rgba(255,255,255,0.85)" stroke-width="${outlineW.toFixed(1)}"
                         stroke-linecap="round" ${dashAttr} />`;
 
-                    // メイン線＋矢印
                     svgHtml += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}"
                         stroke="${color}" stroke-width="${lineW.toFixed(1)}"
                         stroke-linecap="round" ${dashAttr} marker-end="${markerAttr}" />`;
@@ -1386,7 +1429,6 @@
 
         worldMapSvgEl.innerHTML = svgHtml;
 
-        // マーカー（エーテライト・現在地・番号ピン）描画
         let markersHtml = '';
 
         for (const [aName, aPos] of Object.entries(area.aetherytes)) {
