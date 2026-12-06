@@ -168,7 +168,6 @@
             overflow-wrap: anywhere;
         }
 
-        #pastedMeta,
         .sub-note,
         #status,
         #json-status {
@@ -318,51 +317,134 @@
             display: none;
         }
 
-        /* 判定結果スタイル（check.html踏襲） */
-        .best-match {
-            padding: 14px;
-            background-color: #e8f5e9;
-            border-left: 5px solid #2e7d32;
-            border-radius: 4px;
-            margin-bottom: 14px;
-            font-size: 1rem;
-        }
-
-        .no-match {
-            padding: 14px;
-            background-color: #fff3e0;
-            border-left: 5px solid #ef6c00;
-            border-radius: 4px;
-            margin-bottom: 14px;
-        }
-
-        .table-wrap {
+        /* =========================================================
+           本番用 判定結果UI
+           ========================================================= */
+        .result-hero {
             width: 100%;
-            overflow-x: auto;
+            min-width: 0;
+            padding: 16px 14px;
+            border-radius: 8px;
+            margin-bottom: 14px;
+            text-align: center;
         }
 
-        table {
-            width: 100%;
-            border-collapse: collapse;
-            font-size: 0.88rem;
+        .result-hero.is-high {
+            background-color: #edf9f0;
+            border: 2px solid #2e7d32;
         }
 
-        th,
-        td {
-            padding: 8px 6px;
-            border-bottom: 1px solid #eee;
-            text-align: left;
-            vertical-align: middle;
+        .result-hero.is-mid {
+            background-color: #fffbeb;
+            border: 2px solid #f59e0b;
         }
 
-        th {
-            background-color: #fafafa;
-            white-space: nowrap;
+        .result-hero.is-none {
+            background-color: #fff5f5;
+            border: 2px solid #e53935;
         }
 
-        .rank-1 {
+        .result-badge {
+            display: inline-block;
+            font-size: 1.2rem;
             font-weight: bold;
-            background-color: #f1f8e9;
+            margin-bottom: 6px;
+        }
+
+        .is-high .result-badge {
+            color: #1b5e20;
+        }
+
+        .is-mid .result-badge {
+            color: #b45309;
+        }
+
+        .is-none .result-badge {
+            color: #c62828;
+        }
+
+        .result-comment {
+            font-size: 0.9rem;
+            color: #444;
+            margin-bottom: 12px;
+            line-height: 1.45;
+        }
+
+        .result-hero-img {
+            display: block;
+            max-width: min(100%, 340px);
+            max-height: 300px;
+            margin: 0 auto 10px;
+            border-radius: 6px;
+            border: 1px solid #ccc;
+            background-color: #fff;
+        }
+
+        .result-hero-meta {
+            font-size: 0.85rem;
+            color: #555;
+        }
+
+        .result-sub-heading {
+            font-size: 0.86rem;
+            font-weight: bold;
+            color: #666;
+            margin: 4px 0 8px;
+        }
+
+        .result-sub-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 10px;
+            width: 100%;
+        }
+
+        @media (max-width: 480px) {
+            .result-sub-grid {
+                grid-template-columns: minmax(0, 1fr);
+            }
+        }
+
+        .result-sub-card {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            min-width: 0;
+            padding: 8px 10px;
+            background: #f8f9fa;
+            border: 1px solid #e2e8f0;
+            border-radius: 6px;
+        }
+
+        .result-sub-img {
+            width: 84px;
+            height: 72px;
+            object-fit: contain;
+            flex-shrink: 0;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            background: #fff;
+        }
+
+        .result-sub-info {
+            min-width: 0;
+            font-size: 0.84rem;
+            line-height: 1.4;
+        }
+
+        .result-sub-rank {
+            font-weight: bold;
+            color: #333;
+        }
+
+        .result-sub-name {
+            color: #555;
+            overflow-wrap: anywhere;
+        }
+
+        .result-sub-score {
+            color: #666;
+            font-size: 0.78rem;
         }
 
         /* デジタルズーム切替ボタン */
@@ -398,9 +480,7 @@
     <div id="status">読み込み中...</div>
     <div id="json-status" style="display: none;"></div>
 
-
-
-    <!-- 上段：スマホは①のみ、PCは②のみ表示 -->
+    <!-- 上段：スマホはカメラのみ、PCは貼り付けのみ表示 -->
     <div class="top-grid">
         <!-- カメラ側 -->
         <div id="camera-panel" class="panel">
@@ -437,21 +517,10 @@
 
     <!-- 下段：判定結果エリア（自動スクロール先） -->
     <div id="result-area" class="result-grid">
-        <!-- 実験時の処理
-        <div class="panel">
-            <div class="panel-title">判定画像の特徴点</div>
-            <div id="pastedMeta" class="sub-note">カメラ撮影または画像入力を行うと解析されます</div>
-            <canvas id="pastedCanvas" width="400" height="300"></canvas>
-            <div class="sub-note">
-                ※緑＝検出した特徴点 ／ 赤丸＝1位と一致した点 ／ 赤点線＝余白除いた範囲
-            </div>
-        </div>
-        -->
-
         <div class="panel panel-stretch">
-            <div class="panel-title">判定結果（一致数ランキング）</div>
-            <div id="judgeResult" style="color: #666; font-size: 0.95rem;">
-                カメラで撮影するか、画像を読み込むとここにランキングが表示されます。
+            <div class="panel-title">判定結果</div>
+            <div id="judgeResult" style="color: #666; font-size: 0.95rem; text-align: center;">
+                カメラで撮影するか、画像を読み込むとここに判定結果が表示されます。
             </div>
         </div>
     </div>
@@ -459,9 +528,6 @@
     <div class="footer-actions">
         <button id="scroll-top-btn" type="button">⬆ 一番上に戻る（もう1回試す）</button>
         <button id="mode-toggle-btn" type="button"></button>
-        <!-- デバッグ機能なので消す
-        <button id="debug-btn" type="button"></button>
-        -->
     </div>
 
     <!-- async を外して順番通りに読み込む（iOS Safari / GitHub Pagesキャッシュ対策） -->
