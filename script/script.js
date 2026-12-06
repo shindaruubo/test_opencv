@@ -234,12 +234,12 @@
         }
     }
 
-    function pauseCamera() {
-        if (isJudging || isCameraPaused) return;
+    function pauseCamera(options = {}) {
+        if (!options.force && (isJudging || isCameraPaused)) return;
         isCameraPaused = true;
         stopCamera();
         updateCameraPauseUI();
-        if (isCvReady && isJsonReady) {
+        if (!options.silentStatus && isCvReady && isJsonReady) {
             statusEl.textContent = getReadyStatusMessage();
         }
     }
@@ -601,6 +601,7 @@
 
             renderJudgeResult(decidedJudgment);
             updateStatusText(decidedJudgment, totalElapsed);
+            pauseCamera({ force: true, silentStatus: true });
             scrollToResult();
         } catch (err) {
             console.error(err);
