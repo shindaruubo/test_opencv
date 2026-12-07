@@ -38,26 +38,185 @@
             margin: 0 0 12px;
         }
 
-        /* ステータス表示バー */
+        /* ステータス表示バー（他パネルと幅を統一） */
         #status {
+            width: 100%;
+            max-width: 640px;
+            margin: 0 auto 12px;
             text-align: center;
             padding: 10px 12px;
-            margin-bottom: 8px;
             background: #eef2ff;
             border: 1px solid #c7d2fe;
             border-radius: 6px;
             font-weight: bold;
             font-size: 0.95rem;
+            overflow-wrap: anywhere;
         }
 
         #json-status {
+            width: 100%;
+            max-width: 640px;
+            margin: 0 auto 12px;
             text-align: center;
             font-size: 0.85rem;
             color: #555;
-            margin-bottom: 12px;
+            overflow-wrap: anywhere;
         }
 
-        /* 上段：入力エリア（PCは2列、スマホ768px以下は1列） */
+        /* PT共有ルームパネル */
+        .room-panel-wrap {
+            width: 100%;
+            max-width: 640px;
+            margin: 0 auto 16px;
+        }
+
+        .room-form-grid {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+            gap: 10px;
+            width: 100%;
+        }
+
+        @media (max-width: 540px) {
+            .room-form-grid {
+                grid-template-columns: minmax(0, 1fr);
+            }
+        }
+
+        .room-field {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            min-width: 0;
+        }
+
+        .room-field label {
+            font-size: 0.78rem;
+            font-weight: bold;
+            color: #475569;
+        }
+
+        .room-input-row {
+            display: flex;
+            gap: 6px;
+            min-width: 0;
+        }
+
+        .room-input {
+            width: 100%;
+            min-width: 0;
+            padding: 8px 10px;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            font-size: 0.92rem;
+            background: #fff;
+        }
+
+        .room-gen-btn {
+            flex-shrink: 0;
+            padding: 8px 10px;
+            font-size: 0.8rem;
+            font-weight: bold;
+            color: #334155;
+            background: #f1f5f9;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+
+        .room-gen-btn:hover {
+            background: #e2e8f0;
+        }
+
+        .room-join-btn {
+            width: 100%;
+            padding: 10px 14px;
+            font-size: 0.95rem;
+            font-weight: bold;
+            color: #fff;
+            background: #0d6efd;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+
+        .room-join-btn:hover {
+            background: #0b5ed7;
+        }
+
+        .room-join-btn:disabled {
+            background: #9ec5fe;
+            cursor: not-allowed;
+        }
+
+        .room-error-msg {
+            display: none;
+            width: 100%;
+            padding: 8px 10px;
+            border-radius: 6px;
+            background: #fef2f2;
+            border: 1px solid #fecaca;
+            color: #b91c1c;
+            font-size: 0.82rem;
+            text-align: center;
+        }
+
+        .room-active-bar {
+            display: none;
+            width: 100%;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .room-active-top {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px 10px;
+        }
+
+        .room-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 0.92rem;
+            font-weight: bold;
+            color: #166534;
+        }
+
+        .room-code-tag {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 999px;
+            background: #dcfce7;
+            border: 1px solid #86efac;
+            font-family: monospace;
+            font-size: 0.92rem;
+            letter-spacing: 0.04em;
+        }
+
+        .room-ttl-text {
+            font-size: 0.78rem;
+            color: #475569;
+            font-weight: bold;
+        }
+
+        .room-members-text {
+            font-size: 0.8rem;
+            color: #475569;
+            line-height: 1.4;
+            overflow-wrap: anywhere;
+        }
+
+        .room-active-actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+
+        /* 上段：入力エリア */
         .top-grid {
             display: grid;
             grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -165,23 +324,18 @@
             overflow-wrap: anywhere;
         }
 
-        .sub-note,
-        #status,
-        #json-status {
+        .sub-note {
             max-width: 100%;
             overflow-wrap: anywhere;
+            font-size: 0.82rem;
+            color: #666;
+            text-align: center;
         }
 
         .panel-title {
             font-weight: bold;
             font-size: 1rem;
             color: #333;
-            text-align: center;
-        }
-
-        .sub-note {
-            font-size: 0.82rem;
-            color: #666;
             text-align: center;
         }
 
@@ -448,6 +602,11 @@
             transform: scale(0.98);
         }
 
+        .decide-btn:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+
         .decide-btn-main {
             width: 100%;
             max-width: 300px;
@@ -457,7 +616,7 @@
             background-color: #198754;
         }
 
-        .decide-btn-main:hover {
+        .decide-btn-main:hover:not(:disabled) {
             background-color: #157347;
         }
 
@@ -469,7 +628,7 @@
             background-color: #0d6efd;
         }
 
-        .decide-btn-sub:hover {
+        .decide-btn-sub:hover:not(:disabled) {
             background-color: #0b5ed7;
         }
 
@@ -768,6 +927,17 @@
             color: #64748b;
         }
 
+        .route-owner-badge {
+            display: inline-block;
+            font-size: 0.74rem;
+            font-weight: bold;
+            padding: 1px 6px;
+            border-radius: 999px;
+            background: #f1f5f9;
+            color: #334155;
+            border: 1px solid #e2e8f0;
+        }
+
         .route-move-badge {
             display: inline-block;
             font-size: 0.76rem;
@@ -911,6 +1081,51 @@
     <div id="status">読み込み中...</div>
     <div id="json-status" style="display: none;"></div>
 
+    <!-- PT共有ルームパネル -->
+    <div class="room-panel-wrap">
+        <div id="room-panel" class="panel panel-stretch">
+            <!-- 未入室時 -->
+            <div id="room-join-form" style="display: flex; flex-direction: column; gap: 10px;">
+                <div class="panel-title">🏠 PT共有ルーム（作成から3時間で自動リセット）</div>
+                <div class="room-form-grid">
+                    <div class="room-field">
+                        <label for="room-code-input">部屋番号（英数字 3〜16文字）</label>
+                        <div class="room-input-row">
+                            <input type="text" id="room-code-input" class="room-input" placeholder="例: G18PT" maxlength="16" autocomplete="off">
+                            <button type="button" id="room-gen-btn" class="room-gen-btn" title="ランダムな部屋番号を発行">🎲 発行</button>
+                        </div>
+                    </div>
+                    <div class="room-field">
+                        <label for="player-name-input">あなたの名前（任意）</label>
+                        <input type="text" id="player-name-input" class="room-input" placeholder="例: ヒカセン" maxlength="15" autocomplete="nickname">
+                    </div>
+                </div>
+                <div id="room-error-msg" class="room-error-msg"></div>
+                <button type="button" id="room-join-btn" class="room-join-btn">🚪 この部屋に入る / 作成する</button>
+                <div class="sub-note">
+                    同じ部屋番号に入ると、PT全員の追加地図・現在地・最適ルートがリアルタイム共有されます。
+                </div>
+            </div>
+
+            <!-- 入室中 -->
+            <div id="room-active-bar" class="room-active-bar">
+                <div class="room-active-top">
+                    <div class="room-badge">
+                        <span>🟢 同期中</span>
+                        <span id="room-code-display" class="room-code-tag"></span>
+                    </div>
+                    <span id="room-ttl-display" class="room-ttl-text"></span>
+                </div>
+                <div id="room-members-display" class="room-members-text"></div>
+                <div class="room-active-actions">
+                    <button type="button" id="copy-room-url-btn" class="sub-action-btn">🔗 招待URLコピー</button>
+                    <button type="button" id="copy-room-code-btn" class="sub-action-btn">📋 部屋番号コピー</button>
+                    <button type="button" id="room-leave-btn" class="sub-action-btn is-danger">🚪 退室</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- 上段：スマホはカメラのみ、PCは貼り付けのみ表示 -->
     <div class="top-grid">
         <!-- カメラ側 -->
@@ -941,10 +1156,6 @@
         <!-- スクショ貼り付け側 -->
         <div id="paste-panel" class="panel">
             <div class="panel-title">スクショを貼り付けて判定</div>
-            <div class="sub-note" style="font-size: 0.9rem; color: #333; line-height: 1.5;">
-                <strong>Win + Shift + S</strong> で地図を範囲選択してコピーし、<br>
-                このページで <strong>Ctrl + V</strong> を押して貼り付けてください。
-            </div>
             <canvas id="paste_canvas" tabindex="0" width="400" height="260"></canvas>
             <label for="file_input" class="file-btn">📁 ファイルから画像を選択（または画像をドロップ）</label>
             <input type="file" id="file_input" accept="image/*" style="display: none;">
@@ -1011,6 +1222,7 @@
     <script src="script/opencv.js"></script>
     <script>
         const s = document.createElement('script');
+        s.type = 'module';
         s.src = 'script/script.js?t=' + Date.now();
         document.body.appendChild(s);
     </script>
