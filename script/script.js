@@ -1,4 +1,35 @@
+import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
+import {
+    getDatabase,
+    ref,
+    get,
+    set,
+    push,
+    update,
+    remove,
+    onValue,
+    onDisconnect,
+    goOnline,
+    serverTimestamp
+} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-database.js";
+
 (() => {
+    // =========================================================
+    // Firebase 初期化
+    // =========================================================
+    const firebaseConfig = {
+        apiKey: "AIzaSyCdCo6joScl7AYd9nPkI3FbkugPm7QAudk",
+        authDomain: "treasure-map-f110b.firebaseapp.com",
+        databaseURL: "https://treasure-map-f110b-default-rtdb.asia-southeast1.firebasedatabase.app",
+        projectId: "treasure-map-f110b",
+        storageBucket: "treasure-map-f110b.firebasestorage.app",
+        messagingSenderId: "655545039490",
+        appId: "1:655545039490:web:78323ca2e94ae47710129b"
+    };
+
+    const firebaseApp = initializeApp(firebaseConfig);
+    const db = getDatabase(firebaseApp);
+
     // =========================================================
     // 設定パラメータ
     // =========================================================
@@ -20,8 +51,9 @@
     const BURST_COUNT = 3;            // 先撮り枚数
     const BURST_INTERVAL_MS = 150;    // 撮影間隔（3枚で約0.3秒）
 
-    // ルート状態保存キー
-    const STORAGE_KEY = 'ff14_g18_route_state_v1';
+    // 共有ルーム・ルート設定
+    const SESSION_STORAGE_KEY = 'ff14_g18_room_session_v1';
+    const ROOM_TTL_MS = 3 * 60 * 60 * 1000; // 部屋作成から3時間
     const DEFAULT_AREA_ID = 'リビングメモリー';
     const EXACT_SOLVE_LIMIT = 9;      // 9件以下は100%全探索、10件以上は高速近似へ自動切替
 
@@ -64,6 +96,22 @@
     // =========================================================
     const statusEl = document.getElementById('status');
     const jsonStatusEl = document.getElementById('json-status');
+
+    // ルームUI
+    const roomPanelEl = document.getElementById('room-panel');
+    const roomJoinFormEl = document.getElementById('room-join-form');
+    const roomCodeInput = document.getElementById('room-code-input');
+    const playerNameInput = document.getElementById('player-name-input');
+    const roomGenBtn = document.getElementById('room-gen-btn');
+    const roomJoinBtn = document.getElementById('room-join-btn');
+    const roomErrorMsgEl = document.getElementById('room-error-msg');
+    const roomActiveBarEl = document.getElementById('room-active-bar');
+    const roomCodeDisplayEl = document.getElementById('room-code-display');
+    const roomTtlDisplayEl = document.getElementById('room-ttl-display');
+    const roomMembersDisplayEl = document.getElementById('room-members-display');
+    const copyRoomUrlBtn = document.getElementById('copy-room-url-btn');
+    const copyRoomCodeBtn = document.getElementById('copy-room-code-btn');
+    const roomLeaveBtn = document.getElementById('room-leave-btn');
 
     const cameraPanelEl = document.getElementById('camera-panel');
     const video = document.getElementById('video');
@@ -108,11 +156,37 @@
     let isCameraPaused = false;
     let isJudging = false;
 
-    // ルート管理用の状態
-    let addedTreasures = [];    // [{ id, mapNo, label, areaId, x, y, name }]
+    // ルート管理用の状態（Firebase同期）
+    let addedTreasures = [];    // [{ id, mapNo, label, areaId, x, y, name, owner, addedAt }]
     let currentLocation = null; // { areaId, x, y, label }
-    let nextTreasureId = 1;
     let lastCalculatedRoute = { steps: [], totalFee: 0, totalDist: 0, entryAetheryte: null };
+
+    // Firebase ルーム状態
+    let activeRoomCode = null;
+    let activePlayerName = 'メンバー';
+    let roomExpiresAt = 0;
+    let onlineMembers = [];
+    let unsubRoom = null;
+    let unsubConnected = null;
+    let ttlTimerId = null;
+    let serverTimeOffset = 0;
+    let serverOffsetResolved = false;
+    let resolveServerOffsetPromise = null;
+    const serverOffsetReady = new Promise((resolve) => {
+        resolveServerOffsetPromise = resolve;
+    });
+
+    onValue(ref(db, '.info/serverTimeOffset'), (snap) => {
+        serverTimeOffset = Number(snap.val()) || 0;
+        if (!serverOffsetResolved) {
+            serverOffsetResolved = true;
+            resolveServerOffsetPromise();
+        }
+    });
+
+    function getServerNow() {
+        return Date.now() + serverTimeOffset;
+    }
 
     // =========================================================
     // 初期化処理（OpenCV.js と ./features.json を並列で待機）
@@ -179,6 +253,327 @@
         }
         return '準備完了！画像を貼り付け（Ctrl+V）または選択してください。';
     }
+
+    // =========================================================
+    // ローカルセッション管理（クライアントID・部屋自動復帰・α設定）
+    // =========================================================
+    function getOrCreateClientId() {
+        const session = loadLocalSession();
+        if (session.clientId && /^[A-Za-z0-9_-]{6,40}$/.test(session.clientId)) {
+            return session.clientId;
+        }
+        const newId = 'c_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+        saveLocalSession({ ...session, clientId: newId });
+        return newId;
+    }
+
+    function loadLocalSession() {
+        try {
+            const raw = localStorage.getItem(SESSION_STORAGE_KEY);
+            return raw ? JSON.parse(raw) : {};
+        } catch (_) {
+            return {};
+        }
+    }
+
+    function saveLocalSession(patch) {
+        try {
+            const prev = loadLocalSession();
+            localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify({ ...prev, ...patch }));
+        } catch (err) {
+            console.warn('セッション保存をスキップしました:', err);
+        }
+    }
+
+    const myClientId = getOrCreateClientId();
+
+    // =========================================================
+    // Firebase 部屋共有ロジック
+    // =========================================================
+    function normalizeRoomCode(raw) {
+        return String(raw || '').trim().toUpperCase();
+    }
+
+    function isValidRoomCode(code) {
+        return /^[A-Z0-9_-]{3,16}$/.test(code);
+    }
+
+    function generateRandomRoomCode() {
+        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        let code = '';
+        for (let i = 0; i < 6; i++) {
+            code += chars[Math.floor(Math.random() * chars.length)];
+        }
+        return code;
+    }
+
+    function showRoomError(msg) {
+        if (!roomErrorMsgEl) return;
+        if (!msg) {
+            roomErrorMsgEl.style.display = 'none';
+            roomErrorMsgEl.textContent = '';
+            return;
+        }
+        roomErrorMsgEl.textContent = msg;
+        roomErrorMsgEl.style.display = 'block';
+    }
+
+    function formatRemainingTtl(expiresAt) {
+        const diffMs = Math.max(0, expiresAt - getServerNow());
+        const totalMin = Math.ceil(diffMs / 60000);
+        const h = Math.floor(totalMin / 60);
+        const m = totalMin % 60;
+        if (h > 0) {
+            return `残り約 ${h}時間${m}分`;
+        }
+        return `残り約 ${m}分`;
+    }
+
+    function updateRoomUI() {
+        if (!activeRoomCode) {
+            roomJoinFormEl.style.display = 'flex';
+            roomActiveBarEl.style.display = 'none';
+            return;
+        }
+
+        roomJoinFormEl.style.display = 'none';
+        roomActiveBarEl.style.display = 'flex';
+        roomCodeDisplayEl.textContent = activeRoomCode;
+        roomTtlDisplayEl.textContent = roomExpiresAt ? formatRemainingTtl(roomExpiresAt) : '';
+
+        if (onlineMembers.length > 0) {
+            const names = onlineMembers.map((m) => m.name).join('、');
+            roomMembersDisplayEl.textContent = `参加者 (${onlineMembers.length}人): ${names}`;
+        } else {
+            roomMembersDisplayEl.textContent = `あなた: ${activePlayerName}`;
+        }
+    }
+
+    function cleanupRoomListeners() {
+        if (unsubRoom) {
+            unsubRoom();
+            unsubRoom = null;
+        }
+        if (unsubConnected) {
+            unsubConnected();
+            unsubConnected = null;
+        }
+        if (ttlTimerId) {
+            clearInterval(ttlTimerId);
+            ttlTimerId = null;
+        }
+    }
+
+    async function leaveRoom(options = {}) {
+        const prevRoom = activeRoomCode;
+        cleanupRoomListeners();
+
+        if (prevRoom && !options.skipMemberRemove) {
+            try {
+                await remove(ref(db, `rooms/${prevRoom}/members/${myClientId}`));
+            } catch (_) {
+                // 期限切れやオフライン時は無視
+            }
+        }
+
+        activeRoomCode = null;
+        roomExpiresAt = 0;
+        onlineMembers = [];
+        addedTreasures = [];
+        currentLocation = null;
+
+        if (!options.keepSession) {
+            saveLocalSession({ roomCode: '' });
+            const url = new URL(location.href);
+            if (url.searchParams.has('room')) {
+                url.searchParams.delete('room');
+                history.replaceState(null, '', url.toString());
+            }
+        }
+
+        updateRoomUI();
+        recalculateAndRenderRoute();
+
+        if (options.expiredMessage) {
+            showRoomError(options.expiredMessage);
+        }
+    }
+
+    async function joinRoom(rawCode, rawName, options = {}) {
+        showRoomError('');
+        const code = normalizeRoomCode(rawCode);
+        if (!isValidRoomCode(code)) {
+            showRoomError('部屋番号は 3〜16文字の半角英数字（または - _）で入力してください。');
+            return false;
+        }
+
+        const playerName = (String(rawName || '').trim() || 'メンバー').slice(0, 15);
+        roomJoinBtn.disabled = true;
+        roomJoinBtn.textContent = '接続中...';
+
+        try {
+            await Promise.race([serverOffsetReady, sleep(1500)]);
+
+            if (activeRoomCode) {
+                await leaveRoom({ keepSession: true });
+            }
+
+            const roomRef = ref(db, `rooms/${code}`);
+            const snap = await get(roomRef);
+            const now = getServerNow();
+            const existing = snap.val();
+
+            // 新規部屋、または3時間の生存期間切れの場合は初期化して作成
+            if (!existing || typeof existing.expiresAt !== 'number' || now > existing.expiresAt) {
+                await set(roomRef, {
+                    createdAt: serverTimestamp(),
+                    expiresAt: now + ROOM_TTL_MS,
+                    currentLocation: null,
+                    treasures: null
+                });
+                roomExpiresAt = now + ROOM_TTL_MS;
+            } else {
+                roomExpiresAt = existing.expiresAt;
+            }
+
+            activeRoomCode = code;
+            activePlayerName = playerName;
+            roomCodeInput.value = code;
+            playerNameInput.value = playerName === 'メンバー' ? (loadLocalSession().playerName || '') : playerName;
+
+            saveLocalSession({
+                roomCode: code,
+                playerName: playerNameInput.value.trim()
+            });
+
+            // URLに ?room= を反映
+            const url = new URL(location.href);
+            url.searchParams.set('room', code);
+            history.replaceState(null, '', url.toString());
+
+            // オンラインメンバー表示 & スリープ切断再登録
+            const memberRef = ref(db, `rooms/${code}/members/${myClientId}`);
+            unsubConnected = onValue(ref(db, '.info/connected'), (connSnap) => {
+                if (connSnap.val() === true && activeRoomCode === code) {
+                    onDisconnect(memberRef).remove().catch(() => {});
+                    set(memberRef, {
+                        name: activePlayerName,
+                        online: true,
+                        lastSeen: serverTimestamp()
+                    }).catch(() => {});
+                }
+            });
+
+            // 部屋データ全体をリアルタイム購読
+            unsubRoom = onValue(roomRef, (roomSnap) => {
+                const data = roomSnap.val();
+                if (!data || typeof data.expiresAt !== 'number' || getServerNow() > data.expiresAt) {
+                    leaveRoom({
+                        skipMemberRemove: true,
+                        expiredMessage: `部屋 [${code}] は作成から3時間が経過したため終了しました。新しく部屋を作成してください。`
+                    });
+                    return;
+                }
+
+                roomExpiresAt = data.expiresAt;
+
+                const treasuresObj = data.treasures || {};
+                addedTreasures = Object.entries(treasuresObj)
+                    .filter(([, t]) => t && typeof t.x === 'number' && typeof t.y === 'number')
+                    .map(([key, t]) => ({ id: key, ...t }))
+                    .sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0));
+
+                currentLocation = (data.currentLocation && typeof data.currentLocation.x === 'number')
+                    ? data.currentLocation
+                    : null;
+
+                const membersObj = data.members || {};
+                onlineMembers = Object.values(membersObj)
+                    .filter((m) => m && m.online)
+                    .map((m) => ({ name: m.name || 'メンバー' }));
+
+                updateRoomUI();
+                recalculateAndRenderRoute();
+            }, (err) => {
+                console.error('Firebase購読エラー:', err);
+                showRoomError('共有部屋との通信でエラーが発生しました: ' + (err.message || err));
+            });
+
+            // 残り時間表示と期限切れ監視タイマー（30秒ごと）
+            ttlTimerId = setInterval(() => {
+                if (!activeRoomCode || !roomExpiresAt) return;
+                if (getServerNow() > roomExpiresAt) {
+                    leaveRoom({
+                        skipMemberRemove: true,
+                        expiredMessage: `部屋 [${activeRoomCode}] の有効期限（3時間）が切れました。`
+                    });
+                    return;
+                }
+                roomTtlDisplayEl.textContent = formatRemainingTtl(roomExpiresAt);
+            }, 30000);
+
+            updateRoomUI();
+            return true;
+        } catch (err) {
+            console.error('入室エラー:', err);
+            if (!options.silent) {
+                showRoomError('部屋への接続に失敗しました: ' + (err.message || err));
+            }
+            return false;
+        } finally {
+            roomJoinBtn.disabled = false;
+            roomJoinBtn.textContent = '🚪 この部屋に入る / 作成する';
+        }
+    }
+
+    roomGenBtn.addEventListener('click', () => {
+        roomCodeInput.value = generateRandomRoomCode();
+        showRoomError('');
+    });
+
+    roomJoinBtn.addEventListener('click', () => {
+        joinRoom(roomCodeInput.value, playerNameInput.value);
+    });
+
+    roomCodeInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            joinRoom(roomCodeInput.value, playerNameInput.value);
+        }
+    });
+
+    roomLeaveBtn.addEventListener('click', () => {
+        leaveRoom();
+    });
+
+    copyRoomUrlBtn.addEventListener('click', async () => {
+        if (!activeRoomCode) return;
+        const shareUrl = `${location.origin}${location.pathname}?room=${encodeURIComponent(activeRoomCode)}`;
+        try {
+            await navigator.clipboard.writeText(shareUrl);
+            const prev = copyRoomUrlBtn.textContent;
+            copyRoomUrlBtn.textContent = '✅ コピーしました！';
+            setTimeout(() => {
+                copyRoomUrlBtn.textContent = prev;
+            }, 1400);
+        } catch (err) {
+            alert('URLコピーに失敗しました: ' + (err.message || err));
+        }
+    });
+
+    copyRoomCodeBtn.addEventListener('click', async () => {
+        if (!activeRoomCode) return;
+        try {
+            await navigator.clipboard.writeText(activeRoomCode);
+            const prev = copyRoomCodeBtn.textContent;
+            copyRoomCodeBtn.textContent = '✅ コピーしました！';
+            setTimeout(() => {
+                copyRoomCodeBtn.textContent = prev;
+            }, 1400);
+        } catch (err) {
+            alert('番号コピーに失敗しました: ' + (err.message || err));
+        }
+    });
 
     // =========================================================
     // カメラの起動・一時停止・再開
@@ -373,12 +768,18 @@
 
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {
+            if (activeRoomCode) {
+                goOnline(db);
+            }
             handleCameraResume();
         }
     });
 
     window.addEventListener('pageshow', (e) => {
         if (e.persisted) {
+            if (activeRoomCode) {
+                goOnline(db);
+            }
             handleCameraResume();
         }
     });
@@ -1029,25 +1430,33 @@
     }
 
     // 「ルートに追加」ボタンのクリック処理（1〜3位共通）
-    judgeResultEl.addEventListener('click', (e) => {
+    judgeResultEl.addEventListener('click', async (e) => {
         const btn = e.target.closest('.decide-btn');
         if (!btn) return;
 
         const name = btn.dataset.name;
         if (!name) return;
 
-        const added = addTreasureToRoute(name);
-        if (!added) return;
+        btn.disabled = true;
+        try {
+            const added = await addTreasureToRoute(name);
+            if (!added) {
+                btn.disabled = false;
+                return;
+            }
 
-        const coord = getCoordInfo(name);
-        const label = coord ? `地図#${coord.mapNo}` : '地図';
+            const coord = getCoordInfo(name);
+            const label = coord ? `地図#${coord.mapNo}` : '地図';
 
-        // 3つの候補を非表示にして、追加完了メッセージのみ表示
-        judgeResultEl.innerHTML = `
-            <div class="result-added-notice">
-                ✅ ${escapeHtml(label)} をルートに追加しました！（現在 ${addedTreasures.length}枚）
-            </div>
-        `;
+            judgeResultEl.innerHTML = `
+                <div class="result-added-notice">
+                    ✅ ${escapeHtml(label)} を共有ルートに追加しました！（現在 ${addedTreasures.length}枚）
+                </div>
+            `;
+        } catch (err) {
+            btn.disabled = false;
+            alert('追加に失敗しました: ' + (err.message || err));
+        }
     });
 
     // =========================================================
@@ -1222,51 +1631,19 @@
     }
 
     // =========================================================
-    // リスト管理（追加・削除・消化・保存）
+    // Firebase リスト管理（追加・削除・消化）
     // =========================================================
-    function saveRouteState() {
-        try {
-            const payload = {
-                addedTreasures,
-                currentLocation,
-                nextTreasureId,
-                telePenalty: telePenaltyInput ? telePenaltyInput.value : '6.0'
-            };
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-        } catch (err) {
-            console.warn('状態保存をスキップしました:', err);
-        }
+    function ensureRoomJoined() {
+        if (activeRoomCode) return true;
+        alert('先に上部の「🏠 PT共有ルーム」から部屋に入るか作成してください！');
+        roomPanelEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        roomCodeInput.focus();
+        return false;
     }
 
-    function loadRouteState() {
-        try {
-            const raw = localStorage.getItem(STORAGE_KEY);
-            if (!raw) return;
-            const parsed = JSON.parse(raw);
+    async function addTreasureToRoute(name) {
+        if (!ensureRoomJoined()) return false;
 
-            if (Array.isArray(parsed.addedTreasures)) {
-                addedTreasures = parsed.addedTreasures.filter((t) =>
-                    t && typeof t.x === 'number' && typeof t.y === 'number'
-                );
-            }
-            if (parsed.currentLocation && typeof parsed.currentLocation.x === 'number') {
-                currentLocation = parsed.currentLocation;
-            }
-            if (typeof parsed.nextTreasureId === 'number' && parsed.nextTreasureId > 0) {
-                nextTreasureId = parsed.nextTreasureId;
-            } else {
-                const maxId = addedTreasures.reduce((m, t) => Math.max(m, t.id || 0), 0);
-                nextTreasureId = maxId + 1;
-            }
-            if (parsed.telePenalty !== undefined && telePenaltyInput) {
-                telePenaltyInput.value = parsed.telePenalty;
-            }
-        } catch (err) {
-            console.warn('保存データの読み込みに失敗しました:', err);
-        }
-    }
-
-    function addTreasureToRoute(name) {
         const coord = getCoordInfo(name);
         if (!coord) {
             alert(`地図番号に対応する座標が見つかりませんでした（${name}）`);
@@ -1274,58 +1651,76 @@
         }
 
         const item = {
-            id: nextTreasureId++,
             mapNo: coord.mapNo,
             label: `地図#${coord.mapNo}`,
             areaId: DEFAULT_AREA_ID,
             x: coord.x,
             y: coord.y,
-            name
+            name,
+            owner: activePlayerName,
+            addedAt: getServerNow()
         };
 
-        addedTreasures.push(item);
-        saveRouteState();
-        recalculateAndRenderRoute({ scrollToMap: true });
+        await push(ref(db, `rooms/${activeRoomCode}/treasures`), item);
+        requestAnimationFrame(() => {
+            mapPlotPanelEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        });
         return true;
     }
 
-    function removeTreasureById(treasureId) {
-        const idx = addedTreasures.findIndex((t) => t.id === treasureId);
-        if (idx === -1) return;
-        addedTreasures.splice(idx, 1);
-        saveRouteState();
-        recalculateAndRenderRoute();
+    async function removeTreasureById(treasureId) {
+        if (!activeRoomCode || !treasureId) return;
+        try {
+            await remove(ref(db, `rooms/${activeRoomCode}/treasures/${treasureId}`));
+        } catch (err) {
+            alert('削除に失敗しました: ' + (err.message || err));
+        }
     }
 
-    function markTreasureDoneById(treasureId) {
-        const idx = addedTreasures.findIndex((t) => t.id === treasureId);
-        if (idx === -1) return;
-        const done = addedTreasures.splice(idx, 1)[0];
-        currentLocation = {
+    async function markTreasureDoneById(treasureId) {
+        if (!activeRoomCode || !treasureId) return;
+        const done = addedTreasures.find((t) => t.id === treasureId);
+        if (!done) return;
+
+        const newCurrent = {
             areaId: done.areaId,
             x: done.x,
             y: done.y,
             label: `${done.label} (${done.x.toFixed(1)}, ${done.y.toFixed(1)})`
         };
-        saveRouteState();
-        recalculateAndRenderRoute();
+
+        try {
+            await update(ref(db, `rooms/${activeRoomCode}`), {
+                [`treasures/${treasureId}`]: null,
+                currentLocation: newCurrent
+            });
+        } catch (err) {
+            alert('消化の更新に失敗しました: ' + (err.message || err));
+        }
     }
 
-    function clearCurrentLocation() {
-        currentLocation = null;
-        saveRouteState();
-        recalculateAndRenderRoute();
+    async function clearCurrentLocation() {
+        if (!activeRoomCode) return;
+        try {
+            await remove(ref(db, `rooms/${activeRoomCode}/currentLocation`));
+        } catch (err) {
+            alert('現在地のリセットに失敗しました: ' + (err.message || err));
+        }
     }
 
-    function resetAllRoute() {
+    async function resetAllRoute() {
+        if (!activeRoomCode) return;
         if (addedTreasures.length === 0 && !currentLocation) return;
-        if (!confirm('追加した地図リストと現在地をすべて消去しますか？')) return;
+        if (!confirm('この共有部屋の地図リストと現在地をすべて消去しますか？（PT全員の画面から消えます）')) return;
 
-        addedTreasures = [];
-        currentLocation = null;
-        nextTreasureId = 1;
-        saveRouteState();
-        recalculateAndRenderRoute();
+        try {
+            await update(ref(db, `rooms/${activeRoomCode}`), {
+                treasures: null,
+                currentLocation: null
+            });
+        } catch (err) {
+            alert('全消去に失敗しました: ' + (err.message || err));
+        }
     }
 
     // =========================================================
@@ -1446,9 +1841,10 @@
             const pct = pinPositions[idx];
             const isNext = idx === 0;
             const t = step.treasure;
+            const ownerSuffix = t.owner ? ` [${t.owner}]` : '';
             markersHtml += `
                 <div class="map-pin-numbered ${isNext ? 'is-next' : ''}"
-                    title="${idx + 1}. ${escapeHtml(t.label)} (${t.x.toFixed(1)}, ${t.y.toFixed(1)})"
+                    title="${idx + 1}. ${escapeHtml(t.label + ownerSuffix)} (${t.x.toFixed(1)}, ${t.y.toFixed(1)})"
                     style="left:${pct.xPct}%; top:${pct.yPct}%;">${idx + 1}</div>
             `;
         });
@@ -1490,19 +1886,24 @@
                 moveBadgeHtml = `<span class="route-move-badge is-tele">テレポ▶ ${escapeHtml(mv.aetheryte)} (100G)</span>`;
             }
 
+            const ownerHtml = t.owner
+                ? `<span class="route-owner-badge">👤 ${escapeHtml(t.owner)}</span>`
+                : '';
+
             listHtml += `
                 <div class="route-card ${isNext ? 'is-next' : ''} ${isTele ? 'is-teleport' : ''}">
                     <div class="route-card-info">
                         <div class="route-card-top">
                             <span class="route-order-badge">${idx + 1}</span>
                             <strong>${escapeHtml(t.label)}</strong>
+                            ${ownerHtml}
                             <span class="route-coord">(X:${t.x.toFixed(1)}, Y:${t.y.toFixed(1)})</span>
                         </div>
                         <div>${moveBadgeHtml}</div>
                     </div>
                     <div class="route-card-actions">
-                        <button type="button" class="route-btn route-btn-done" data-action="done" data-id="${t.id}" title="掘り終わった（ここを現在地にして次へ）">✅ 消化</button>
-                        <button type="button" class="route-btn route-btn-del" data-action="delete" data-id="${t.id}" title="この地図をリストから消す">🗑 削除</button>
+                        <button type="button" class="route-btn route-btn-done" data-action="done" data-id="${escapeHtml(t.id)}" title="掘り終わった（ここを現在地にして次へ）">✅ 消化</button>
+                        <button type="button" class="route-btn route-btn-del" data-action="delete" data-id="${escapeHtml(t.id)}" title="この地図をリストから消す">🗑 削除</button>
                     </div>
                 </div>
             `;
@@ -1511,8 +1912,8 @@
         routeListEl.innerHTML = listHtml;
     }
 
-    function recalculateAndRenderRoute(options = {}) {
-        const shouldShowPanel = addedTreasures.length > 0 || Boolean(currentLocation);
+    function recalculateAndRenderRoute() {
+        const shouldShowPanel = Boolean(activeRoomCode) && (addedTreasures.length > 0 || Boolean(currentLocation));
         if (!shouldShowPanel) {
             mapPlotPanelEl.style.display = 'none';
             lastCalculatedRoute = { steps: [], totalFee: 0, totalDist: 0, entryAetheryte: null };
@@ -1524,19 +1925,13 @@
 
         renderRouteList(lastCalculatedRoute);
         drawWorldMapOverlay(lastCalculatedRoute);
-
-        if (options.scrollToMap) {
-            requestAnimationFrame(() => {
-                mapPlotPanelEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            });
-        }
     }
 
     // リスト内の個別ボタン（消化 / 削除）イベント
     routeListEl.addEventListener('click', (e) => {
         const btn = e.target.closest('button[data-action]');
         if (!btn) return;
-        const id = Number(btn.dataset.id);
+        const id = btn.dataset.id;
         if (!id) return;
 
         if (btn.dataset.action === 'done') {
@@ -1546,9 +1941,9 @@
         }
     });
 
-    // テレポ換算ロス(α)変更
+    // テレポ換算ロス(α)変更（各自のローカル設定として保存）
     telePenaltyInput.addEventListener('change', () => {
-        saveRouteState();
+        saveLocalSession({ telePenalty: telePenaltyInput.value });
         recalculateAndRenderRoute();
     });
 
@@ -1564,8 +1959,9 @@
         const areaName = MASTER_AREAS[DEFAULT_AREA_ID].displayName;
         const lines = lastCalculatedRoute.steps.map((s, i) => {
             const t = s.treasure;
+            const owner = t.owner ? ` [${t.owner}]` : '';
             const tele = s.move.aetheryte ? ` [${s.move.aetheryte}]` : '';
-            return `/p ${i + 1}. ${t.label} ${areaName}(${t.x.toFixed(1)}, ${t.y.toFixed(1)})${tele}`;
+            return `/p ${i + 1}. ${t.label}${owner} ${areaName}(${t.x.toFixed(1)}, ${t.y.toFixed(1)})${tele}`;
         });
         try {
             await navigator.clipboard.writeText(lines.join('\n'));
@@ -1586,11 +1982,26 @@
         }
     });
 
-    // 起動時に保存済みリストがあれば復元表示
-    loadRouteState();
-    if (addedTreasures.length > 0 || currentLocation) {
-        recalculateAndRenderRoute();
-    }
+    // 起動時の設定復元・URLパラメータ(?room=...)または前回ルームへ自動復帰
+    (() => {
+        const session = loadLocalSession();
+        if (session.telePenalty !== undefined && telePenaltyInput) {
+            telePenaltyInput.value = session.telePenalty;
+        }
+        if (session.playerName) {
+            playerNameInput.value = session.playerName;
+        }
+
+        const urlRoom = new URLSearchParams(location.search).get('room');
+        const initialRoom = urlRoom || session.roomCode || '';
+
+        if (initialRoom && isValidRoomCode(normalizeRoomCode(initialRoom))) {
+            roomCodeInput.value = normalizeRoomCode(initialRoom);
+            joinRoom(initialRoom, playerNameInput.value, { silent: !urlRoom });
+        } else {
+            updateRoomUI();
+        }
+    })();
 
     function escapeHtml(str) {
         return String(str)
