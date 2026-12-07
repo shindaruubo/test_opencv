@@ -56,6 +56,7 @@ import {
     const ROOM_TTL_MS = 3 * 60 * 60 * 1000; // 部屋作成から3時間
     const DEFAULT_AREA_ID = 'リビングメモリー';
     const EXACT_SOLVE_LIMIT = 9;      // 9件以下は100%全探索、10件以上は高速近似へ自動切替
+    const TELE_PENALTY = 6.0;         // テレポ換算ロス固定値（全端末でルートを統一）
     const COST_EPS = 1e-9;            // 浮動小数点誤差による端末間ルート差異を防止
 
     // 全体マップ画像の座標範囲（ピンの位置がズレる場合はここを微調整）
@@ -115,6 +116,7 @@ import {
     const roomLeaveBtn = document.getElementById('room-leave-btn');
 
     const cameraPanelEl = document.getElementById('camera-panel');
+    const cameraStageEl = cameraPanelEl ? cameraPanelEl.querySelector('.camera-stage') : null;
     const video = document.getElementById('video');
     const guideBox = document.getElementById('guide-box');
     const cameraMsgEl = document.getElementById('camera-msg');
@@ -136,7 +138,6 @@ import {
     const currentPosDisplayEl = document.getElementById('current-pos-display');
     const clearCurrentBtn = document.getElementById('clear-current-btn');
     const routeListEl = document.getElementById('route-list');
-    const telePenaltyInput = document.getElementById('tele-penalty-input');
     const copyMacroBtn = document.getElementById('copy-macro-btn');
     const resetRouteBtn = document.getElementById('reset-route-btn');
 
@@ -248,6 +249,9 @@ import {
 
     function getReadyStatusMessage() {
         if (currentMode === 'mobile') {
+            if (!activeRoomCode) {
+                return '準備完了！先に共有ルームへ入室してください。';
+            }
             return isCameraPaused
                 ? 'カメラ一時停止中（必要なときに再開できます）'
                 : '準備完了！カメラで地図を撮影してください。';
@@ -256,7 +260,7 @@ import {
     }
 
     // =========================================================
-    // ローカルセッション管理（クライアントID・部屋自動復帰・α設定・自分の追加ID）
+    // ローカルセッション管理（クライアントID・部屋自動復帰・自分の追加ID）
     // =========================================================
     function getOrCreateClientId() {
         const session = loadLocalSession();
@@ -432,6 +436,10 @@ import {
         onlineMembers = [];
         addedTreasures = [];
         currentLocation = null;
+        isCameraPaused = false;
+
+        stopCamera();
+        updateCameraUIState();
 
         if (!options.keepSession) {
             saveLocalSession({ roomCode: '' });
@@ -445,6 +453,10 @@ import {
 
         updateRoomUI();
         recalculateAndRenderRoute();
+
+        if (isCvReady && isJsonReady) {
+            statusEl.textContent = getReadyStatusMessage();
+        }
 
         if (options.expiredMessage) {
             showRoomError(options.expiredMessage);
@@ -575,6 +587,19 @@ import {
             }, 30000);
 
             updateRoomUI();
+
+            // 入室後にカメラを起動し、カメラ枠を上端に合わせて表示
+            isCameraPaused = false;
+            updateCameraUIState();
+            if (currentMode === 'mobile') {
+                await startCamera();
+                fitVideoToStage();
+                scrollToCameraStage();
+            }
+            if (isCvReady && isJsonReady) {
+                statusEl.textContent = getReadyStatusMessage();
+            }
+
             return true;
         } catch (err) {
             console.error('入室エラー:', err);
@@ -648,7 +673,7 @@ import {
     // カメラの起動・一時停止・再開
     // =========================================================
     async function startCamera() {
-        if (currentStream || isCameraPaused) return;
+        if (!activeRoomCode || currentStream || isCameraPaused) return;
         cameraMsgEl.style.display = 'none';
         snapBtn.disabled = false;
 
@@ -687,9 +712,11 @@ import {
         }
     }
 
-    function updateCameraPauseUI() {
+    function updateCameraUIState() {
+        const isWaiting = !activeRoomCode;
         if (cameraPanelEl) {
-            cameraPanelEl.classList.toggle('is-camera-paused', isCameraPaused);
+            cameraPanelEl.classList.toggle('is-room-waiting', isWaiting);
+            cameraPanelEl.classList.toggle('is-camera-paused', !isWaiting && isCameraPaused);
         }
         if (cameraToggleBtn) {
             cameraToggleBtn.textContent = isCameraPaused
@@ -698,25 +725,35 @@ import {
         }
     }
 
+    function scrollToCameraStage() {
+        if (currentMode !== 'mobile' || !activeRoomCode || isCameraPaused || !cameraStageEl) return;
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                cameraStageEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            });
+        });
+    }
+
     function pauseCamera(options = {}) {
         if (!options.force && (isJudging || isCameraPaused)) return;
         isCameraPaused = true;
         stopCamera();
-        updateCameraPauseUI();
+        updateCameraUIState();
         if (!options.silentStatus && isCvReady && isJsonReady) {
             statusEl.textContent = getReadyStatusMessage();
         }
     }
 
     async function resumeCamera() {
-        if (isJudging || !isCameraPaused) return;
+        if (isJudging || !isCameraPaused || !activeRoomCode) return;
         isCameraPaused = false;
-        updateCameraPauseUI();
+        updateCameraUIState();
         if (cameraToggleBtn) cameraToggleBtn.disabled = true;
 
         try {
             await startCamera();
             fitVideoToStage();
+            scrollToCameraStage();
             if (isCvReady && isJsonReady) {
                 statusEl.textContent = getReadyStatusMessage();
             }
@@ -813,7 +850,7 @@ import {
     let isResumingCamera = false;
 
     async function handleCameraResume() {
-        if (currentMode !== 'mobile' || isCameraPaused || isResumingCamera) return;
+        if (currentMode !== 'mobile' || !activeRoomCode || isCameraPaused || isResumingCamera) return;
         isResumingCamera = true;
 
         try {
@@ -865,9 +902,15 @@ import {
 
         if (mode === 'mobile') {
             isCameraPaused = false;
-            updateCameraPauseUI();
+            updateCameraUIState();
             if (modeToggleBtn) modeToggleBtn.textContent = '📋 PC用（貼り付け）に切替';
-            await startCamera();
+            if (activeRoomCode) {
+                await startCamera();
+                fitVideoToStage();
+                scrollToCameraStage();
+            } else {
+                stopCamera();
+            }
             if (isCvReady && isJsonReady) {
                 statusEl.textContent = getReadyStatusMessage();
             }
@@ -1024,7 +1067,7 @@ import {
     // カメラ撮影（案A：先に3枚確保 → 順次判定＆早期確定）
     // =========================================================
     snapBtn.addEventListener('click', async () => {
-        if (isJudging || isCameraPaused) return;
+        if (isJudging || isCameraPaused || !activeRoomCode) return;
         if (!video.videoWidth || !video.videoHeight) {
             alert('カメラ映像がまだ準備できていません');
             return;
@@ -1711,8 +1754,7 @@ import {
         if (addedTreasures.length === 0) {
             return { steps: [], totalFee: 0, totalDist: 0, entryAetheryte: null };
         }
-        const telePenalty = Math.max(0, parseFloat(telePenaltyInput.value) || 0);
-        const solved = solveArea(DEFAULT_AREA_ID, addedTreasures, currentLocation, telePenalty);
+        const solved = solveArea(DEFAULT_AREA_ID, addedTreasures, currentLocation, TELE_PENALTY);
         return {
             steps: solved.steps,
             totalFee: solved.intraFee,
@@ -1726,7 +1768,7 @@ import {
     // =========================================================
     function ensureRoomJoined() {
         if (activeRoomCode) return true;
-        alert('先に上部の「🏠 PT共有ルーム」から部屋に入るか作成してください！');
+        alert('先に上部の「PT共有ルーム」から部屋に入るか作成してください。');
         roomPanelEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
         roomCodeInput.focus();
         return false;
@@ -2238,12 +2280,6 @@ import {
         }
     });
 
-    // テレポ換算ロス(α)変更（各自のローカル設定として保存）
-    telePenaltyInput.addEventListener('change', () => {
-        saveLocalSession({ telePenalty: telePenaltyInput.value });
-        recalculateAndRenderRoute();
-    });
-
     // 現在地リセット
     clearCurrentBtn.addEventListener('click', clearCurrentLocation);
 
@@ -2282,9 +2318,6 @@ import {
     // 起動時の設定復元・URLパラメータ(?room=...)または前回ルームへ自動復帰
     (() => {
         const session = loadLocalSession();
-        if (session.telePenalty !== undefined && telePenaltyInput) {
-            telePenaltyInput.value = session.telePenalty;
-        }
         if (session.playerName) {
             playerNameInput.value = session.playerName;
         }
@@ -2300,6 +2333,7 @@ import {
                 joinRoom(urlRoom, playerNameInput.value, { silent: false });
             } else {
                 updateRoomUI();
+                updateCameraUIState();
                 if (!playerNameInput.value.trim()) {
                     playerNameInput.focus();
                 }
@@ -2309,6 +2343,7 @@ import {
             joinRoom(savedRoom, playerNameInput.value, { silent: true });
         } else {
             updateRoomUI();
+            updateCameraUIState();
         }
     })();
 
