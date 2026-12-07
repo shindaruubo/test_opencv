@@ -255,7 +255,7 @@ import {
     }
 
     // =========================================================
-    // ローカルセッション管理（クライアントID・部屋自動復帰・α設定）
+    // ローカルセッション管理（クライアントID・部屋自動復帰・α設定・自分の追加ID）
     // =========================================================
     function getOrCreateClientId() {
         const session = loadLocalSession();
@@ -283,6 +283,45 @@ import {
         } catch (err) {
             console.warn('セッション保存をスキップしました:', err);
         }
+    }
+
+    function getMyTreasureIdsSet(roomCode) {
+        if (!roomCode) return new Set();
+        const session = loadLocalSession();
+        if (session.myTreasureRoom === roomCode && Array.isArray(session.myTreasureIds)) {
+            return new Set(session.myTreasureIds);
+        }
+        return new Set();
+    }
+
+    function addMyTreasureId(roomCode, treasureId) {
+        if (!roomCode || !treasureId) return;
+        const session = loadLocalSession();
+        const list = (session.myTreasureRoom === roomCode && Array.isArray(session.myTreasureIds))
+            ? [...session.myTreasureIds]
+            : [];
+        if (!list.includes(treasureId)) {
+            list.push(treasureId);
+        }
+        if (list.length > 100) {
+            list.splice(0, list.length - 100);
+        }
+        saveLocalSession({
+            myTreasureRoom: roomCode,
+            myTreasureIds: list
+        });
+    }
+
+    function clearMyTreasureIds() {
+        saveLocalSession({
+            myTreasureRoom: '',
+            myTreasureIds: []
+        });
+    }
+
+    function isMyTreasure(treasure) {
+        if (!treasure || !treasure.id || !activeRoomCode) return false;
+        return getMyTreasureIdsSet(activeRoomCode).has(treasure.id);
     }
 
     const myClientId = getOrCreateClientId();
@@ -384,6 +423,7 @@ import {
 
         if (!options.keepSession) {
             saveLocalSession({ roomCode: '' });
+            clearMyTreasureIds();
             const url = new URL(location.href);
             if (url.searchParams.has('room')) {
                 url.searchParams.delete('room');
@@ -407,7 +447,8 @@ import {
             return false;
         }
 
-        const playerName = (String(rawName || '').trim() || 'メンバー').slice(0, 15);
+        const trimmedInputName = String(rawName || '').trim().slice(0, 15);
+        const playerName = trimmedInputName || 'メンバー';
         roomJoinBtn.disabled = true;
         roomJoinBtn.textContent = '接続中...';
 
@@ -432,18 +473,23 @@ import {
                     treasures: null
                 });
                 roomExpiresAt = now + ROOM_TTL_MS;
+                clearMyTreasureIds();
             } else {
                 roomExpiresAt = existing.expiresAt;
+                const prevSession = loadLocalSession();
+                if (prevSession.myTreasureRoom && prevSession.myTreasureRoom !== code) {
+                    clearMyTreasureIds();
+                }
             }
 
             activeRoomCode = code;
             activePlayerName = playerName;
             roomCodeInput.value = code;
-            playerNameInput.value = playerName === 'メンバー' ? (loadLocalSession().playerName || '') : playerName;
+            playerNameInput.value = trimmedInputName;
 
             saveLocalSession({
                 roomCode: code,
-                playerName: playerNameInput.value.trim()
+                playerName: trimmedInputName
             });
 
             // URLに ?room= を反映
@@ -536,6 +582,13 @@ import {
     });
 
     roomCodeInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            joinRoom(roomCodeInput.value, playerNameInput.value);
+        }
+    });
+
+    playerNameInput.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
             e.preventDefault();
             joinRoom(roomCodeInput.value, playerNameInput.value);
@@ -734,7 +787,12 @@ import {
 
     video.addEventListener('loadedmetadata', fitVideoToStage);
     video.addEventListener('resize', fitVideoToStage);
-    window.addEventListener('resize', fitVideoToStage);
+    window.addEventListener('resize', () => {
+        fitVideoToStage();
+        if (activeRoomCode && (addedTreasures.length > 0 || currentLocation)) {
+            drawWorldMapOverlay(lastCalculatedRoute);
+        }
+    });
 
     let isResumingCamera = false;
 
@@ -1661,7 +1719,11 @@ import {
             addedAt: getServerNow()
         };
 
-        await push(ref(db, `rooms/${activeRoomCode}/treasures`), item);
+        const pushedRef = await push(ref(db, `rooms/${activeRoomCode}/treasures`), item);
+        if (pushedRef && pushedRef.key) {
+            addMyTreasureId(activeRoomCode, pushedRef.key);
+        }
+
         requestAnimationFrame(() => {
             mapPlotPanelEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
         });
@@ -1718,6 +1780,7 @@ import {
                 treasures: null,
                 currentLocation: null
             });
+            clearMyTreasureIds();
         } catch (err) {
             alert('全消去に失敗しました: ' + (err.message || err));
         }
@@ -1761,6 +1824,172 @@ import {
         });
     }
 
+    // 白縁付きの矢じりポリゴンを描画（ピンに隠れないよう先端位置・向きを厳密に指定）
+    function buildArrowHeadSvg(tipX, tipY, dirX, dirY, len, halfWidth, fillColor, outlineW) {
+        const norm = Math.hypot(dirX, dirY);
+        if (norm < 1e-6) return '';
+        const ux = dirX / norm;
+        const uy = dirY / norm;
+        const nx = -uy;
+        const ny = ux;
+
+        const baseX = tipX - ux * len;
+        const baseY = tipY - uy * len;
+        const notchX = tipX - ux * (len * 0.78);
+        const notchY = tipY - uy * (len * 0.78);
+
+        const lx = baseX + nx * halfWidth;
+        const ly = baseY + ny * halfWidth;
+        const rx = baseX - nx * halfWidth;
+        const ry = baseY - ny * halfWidth;
+
+        const pts = `${tipX.toFixed(1)},${tipY.toFixed(1)} ${lx.toFixed(1)},${ly.toFixed(1)} ${notchX.toFixed(1)},${notchY.toFixed(1)} ${rx.toFixed(1)},${ry.toFixed(1)}`;
+        return `
+            <polygon points="${pts}" fill="${fillColor}" stroke="rgba(255,255,255,0.95)" stroke-width="${outlineW.toFixed(1)}" stroke-linejoin="round" />
+        `;
+    }
+
+    // 直線矢印（マウント移動）
+    function buildStraightArrowSvg(p1, p2, startTrim, endTrim, pxScale) {
+        const dx = p2.x - p1.x;
+        const dy = p2.y - p1.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist <= startTrim + endTrim + 4 * pxScale) return '';
+
+        const ux = dx / dist;
+        const uy = dy / dist;
+
+        const lineW = 3.2 * pxScale;
+        const outlineW = 5.6 * pxScale;
+        const arrowLen = 11 * pxScale;
+        const arrowHalfW = 5.5 * pxScale;
+
+        const sx = p1.x + ux * startTrim;
+        const sy = p1.y + uy * startTrim;
+        const tipX = p2.x - ux * endTrim;
+        const tipY = p2.y - uy * endTrim;
+        const lineEndX = tipX - ux * (arrowLen * 0.65);
+        const lineEndY = tipY - uy * (arrowLen * 0.65);
+
+        let html = '';
+        html += `<line x1="${sx.toFixed(1)}" y1="${sy.toFixed(1)}" x2="${lineEndX.toFixed(1)}" y2="${lineEndY.toFixed(1)}"
+            stroke="rgba(255,255,255,0.88)" stroke-width="${outlineW.toFixed(1)}" stroke-linecap="round" />`;
+        html += `<line x1="${sx.toFixed(1)}" y1="${sy.toFixed(1)}" x2="${lineEndX.toFixed(1)}" y2="${lineEndY.toFixed(1)}"
+            stroke="#2563eb" stroke-width="${lineW.toFixed(1)}" stroke-linecap="round" />`;
+
+        // 長めの移動線には中間にも小さな進行方向矢印を配置
+        if (dist > 85 * pxScale) {
+            const midX = (sx + lineEndX) / 2 + ux * (3.5 * pxScale);
+            const midY = (sy + lineEndY) / 2 + uy * (3.5 * pxScale);
+            html += buildArrowHeadSvg(midX, midY, ux, uy, 8.5 * pxScale, 4.4 * pxScale, '#2563eb', 2.0 * pxScale);
+        }
+
+        html += buildArrowHeadSvg(tipX, tipY, ux, uy, arrowLen, arrowHalfW, '#2563eb', 2.2 * pxScale);
+        return html;
+    }
+
+    // アーチ状曲線点線矢印（テレポ跳躍）
+    function buildCurvedTeleportArrowSvg(p1, p2, startTrim, endTrim, pxScale, svgW, svgH) {
+        const dx = p2.x - p1.x;
+        const dy = p2.y - p1.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist <= startTrim + endTrim + 6 * pxScale) return '';
+
+        const mx = (p1.x + p2.x) / 2;
+        const my = (p1.y + p2.y) / 2;
+
+        // 単位法線を求め、原則「上向き（-Y）」にアーチが膨らむよう調整
+        let nx = -dy / dist;
+        let ny = dx / dist;
+        if (Math.abs(ny) >= 0.18) {
+            if (ny > 0) {
+                nx = -nx;
+                ny = -ny;
+            }
+        } else {
+            // ほぼ垂直移動のときはマップ中央側へ膨らませる
+            const towardCenterX = svgW / 2 - mx;
+            if (nx * towardCenterX < 0) {
+                nx = -nx;
+                ny = -ny;
+            }
+        }
+
+        const arcHeight = Math.min(dist * 0.36, 95 * pxScale);
+        let cx = mx + nx * arcHeight;
+        let cy = my + ny * arcHeight;
+
+        // 上端からはみ出す場合は反転して下向きアーチにする
+        const margin = 12 * pxScale;
+        if (cy < margin || cy > svgH - margin || cx < margin || cx > svgW - margin) {
+            const altCx = mx - nx * arcHeight;
+            const altCy = my - ny * arcHeight;
+            if (altCy >= margin && altCy <= svgH - margin && altCx >= margin && altCx <= svgW - margin) {
+                cx = altCx;
+                cy = altCy;
+            } else {
+                cx = Math.max(margin, Math.min(svgW - margin, cx));
+                cy = Math.max(margin, Math.min(svgH - margin, cy));
+            }
+        }
+
+        // 始点側接線ベクトル (C - P1) と終点側接線ベクトル (P2 - C)
+        const sDx = cx - p1.x;
+        const sDy = cy - p1.y;
+        const sLen = Math.hypot(sDx, sDy) || 1;
+        const sx = p1.x + (sDx / sLen) * startTrim;
+        const sy = p1.y + (sDy / sLen) * startTrim;
+
+        const eDx = p2.x - cx;
+        const eDy = p2.y - cy;
+        const eLen = Math.hypot(eDx, eDy) || 1;
+        const eUx = eDx / eLen;
+        const eUy = eDy / eLen;
+
+        const arrowLen = 11 * pxScale;
+        const arrowHalfW = 5.5 * pxScale;
+
+        const tipX = p2.x - eUx * endTrim;
+        const tipY = p2.y - eUy * endTrim;
+        const curveEndX = tipX - eUx * (arrowLen * 0.65);
+        const curveEndY = tipY - eUy * (arrowLen * 0.65);
+
+        const lineW = 3.0 * pxScale;
+        const outlineW = 5.4 * pxScale;
+        const dashStr = `${6.5 * pxScale} ${4.8 * pxScale}`;
+        const pathD = `M ${sx.toFixed(1)} ${sy.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${curveEndX.toFixed(1)} ${curveEndY.toFixed(1)}`;
+
+        let html = '';
+        html += `<path d="${pathD}" fill="none" stroke="rgba(255,255,255,0.9)"
+            stroke-width="${outlineW.toFixed(1)}" stroke-linecap="round" stroke-dasharray="${dashStr}" />`;
+        html += `<path d="${pathD}" fill="none" stroke="#9333ea"
+            stroke-width="${lineW.toFixed(1)}" stroke-linecap="round" stroke-dasharray="${dashStr}" />`;
+
+        // アーチ頂点（t=0.5）付近にも進行方向矢印を配置
+        if (dist > 75 * pxScale) {
+            const topX = 0.25 * sx + 0.5 * cx + 0.25 * curveEndX;
+            const topY = 0.25 * sy + 0.5 * cy + 0.25 * curveEndY;
+            const tDx = curveEndX - sx;
+            const tDy = curveEndY - sy;
+            const tLen = Math.hypot(tDx, tDy) || 1;
+            const tUx = tDx / tLen;
+            const tUy = tDy / tLen;
+            html += buildArrowHeadSvg(
+                topX + tUx * (4 * pxScale),
+                topY + tUy * (4 * pxScale),
+                tUx,
+                tUy,
+                8.5 * pxScale,
+                4.4 * pxScale,
+                '#9333ea',
+                2.0 * pxScale
+            );
+        }
+
+        html += buildArrowHeadSvg(tipX, tipY, eUx, eUy, arrowLen, arrowHalfW, '#9333ea', 2.2 * pxScale);
+        return html;
+    }
+
     function drawWorldMapOverlay(route) {
         const area = MASTER_AREAS[DEFAULT_AREA_ID];
         const svgW = worldMapImgEl.naturalWidth || 1000;
@@ -1768,68 +1997,86 @@ import {
 
         worldMapSvgEl.setAttribute('viewBox', `0 0 ${svgW} ${svgH}`);
 
-        const strokeScale = Math.max(svgW, svgH) / 600;
-        const lineW = 3.2 * strokeScale;
-        const outlineW = 6.0 * strokeScale;
-        const dashStr = `${7 * strokeScale} ${5 * strokeScale}`;
+        const renderedW = worldMapImgEl.clientWidth || 560;
+        const pxScale = svgW / renderedW;
 
-        let svgHtml = `
-            <defs>
-                <marker id="arrow-fly" viewBox="0 0 10 10" refX="7.5" refY="5"
-                    markerWidth="4.2" markerHeight="4.2" orient="auto-start-reverse">
-                    <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#2563eb" stroke="#ffffff" stroke-width="1" />
-                </marker>
-                <marker id="arrow-tele" viewBox="0 0 10 10" refX="7.5" refY="5"
-                    markerWidth="4.2" markerHeight="4.2" orient="auto-start-reverse">
-                    <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#9333ea" stroke="#ffffff" stroke-width="1" />
-                </marker>
-            </defs>
-        `;
+        const pinTrim = 13.5 * pxScale;
+        const nextPinTrim = 15 * pxScale;
+        const aetheryteTrim = 14 * pxScale;
+        const currentPinTrim = 11 * pxScale;
 
+        const pctToPoint = (pct) => ({
+            x: (pct.xPct / 100) * svgW,
+            y: (pct.yPct / 100) * svgH
+        });
+
+        let svgHtml = '';
         const steps = route.steps;
         const pinPositions = computePinPositions(steps);
+        const usedAetherytes = new Set();
 
         let prevPct = currentLocation ? coordToPercent(currentLocation.x, currentLocation.y) : null;
+        let prevTrim = currentLocation ? currentPinTrim : 0;
 
         steps.forEach((step, idx) => {
             const mv = step.move;
             const toPct = pinPositions[idx];
-            const isTele = mv.method === 'teleport' || mv.method === 'area_entry';
-            const fromPct = mv.aetheryte
-                ? coordToPercent(area.aetherytes[mv.aetheryte].x, area.aetherytes[mv.aetheryte].y)
-                : prevPct;
+            const toPoint = pctToPoint(toPct);
+            const endPinTrim = idx === 0 ? nextPinTrim : pinTrim;
 
-            if (fromPct) {
-                const x1 = (fromPct.xPct / 100) * svgW;
-                const y1 = (fromPct.yPct / 100) * svgH;
-                const x2 = (toPct.xPct / 100) * svgW;
-                const y2 = (toPct.yPct / 100) * svgH;
+            if (mv.aetheryte && area.aetherytes[mv.aetheryte]) {
+                usedAetherytes.add(mv.aetheryte);
+                const aPct = coordToPercent(area.aetherytes[mv.aetheryte].x, area.aetherytes[mv.aetheryte].y);
+                const aPoint = pctToPoint(aPct);
 
-                if (Math.hypot(x2 - x1, y2 - y1) > 2) {
-                    const color = isTele ? '#9333ea' : '#2563eb';
-                    const dashAttr = isTele ? `stroke-dasharray="${dashStr}"` : '';
-                    const markerAttr = isTele ? 'url(#arrow-tele)' : 'url(#arrow-fly)';
-
-                    svgHtml += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}"
-                        stroke="rgba(255,255,255,0.85)" stroke-width="${outlineW.toFixed(1)}"
-                        stroke-linecap="round" ${dashAttr} />`;
-
-                    svgHtml += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}"
-                        stroke="${color}" stroke-width="${lineW.toFixed(1)}"
-                        stroke-linecap="round" ${dashAttr} marker-end="${markerAttr}" />`;
+                // テレポ（前地点 → エーテライト）：紫アーチ点線矢印
+                if (mv.method === 'teleport' && prevPct) {
+                    const fromPoint = pctToPoint(prevPct);
+                    svgHtml += buildCurvedTeleportArrowSvg(
+                        fromPoint,
+                        aPoint,
+                        prevTrim,
+                        aetheryteTrim,
+                        pxScale,
+                        svgW,
+                        svgH
+                    );
                 }
+
+                // エーテライト → 次の地図：青実線矢印
+                svgHtml += buildStraightArrowSvg(aPoint, toPoint, aetheryteTrim, endPinTrim, pxScale);
+            } else if (prevPct) {
+                // マウント直行：青実線矢印
+                const fromPoint = pctToPoint(prevPct);
+                svgHtml += buildStraightArrowSvg(fromPoint, toPoint, prevTrim, endPinTrim, pxScale);
             }
 
             prevPct = toPct;
+            prevTrim = idx === 0 ? nextPinTrim : pinTrim;
         });
 
         worldMapSvgEl.innerHTML = svgHtml;
+
+        const aetheryteCrystalSvg = `
+            <svg viewBox="0 0 24 28" aria-hidden="true">
+                <polygon points="12,1 22,14 12,27 2,14" fill="#38bdf8" stroke="#ffffff" stroke-width="1.8" stroke-linejoin="round"/>
+                <polygon points="12,1 12,14 2,14" fill="#e0f2fe"/>
+                <polygon points="12,1 22,14 12,14" fill="#7dd3fc"/>
+                <polygon points="12,14 22,14 12,27" fill="#0284c7"/>
+                <polygon points="12,9 15.5,14 12,19 8.5,14" fill="#ffffff" opacity="0.65"/>
+            </svg>
+        `;
 
         let markersHtml = '';
 
         for (const [aName, aPos] of Object.entries(area.aetherytes)) {
             const pct = coordToPercent(aPos.x, aPos.y);
-            markersHtml += `<div class="map-aetheryte" title="${escapeHtml(aName)}" style="left:${pct.xPct}%; top:${pct.yPct}%;">▲</div>`;
+            const isTarget = usedAetherytes.has(aName);
+            markersHtml += `
+                <div class="map-aetheryte ${isTarget ? 'is-tele-target' : ''}"
+                    title="${escapeHtml(aName)}"
+                    style="left:${pct.xPct}%; top:${pct.yPct}%;">${aetheryteCrystalSvg}</div>
+            `;
         }
 
         if (currentLocation) {
@@ -1841,7 +2088,8 @@ import {
             const pct = pinPositions[idx];
             const isNext = idx === 0;
             const t = step.treasure;
-            const ownerSuffix = t.owner ? ` [${t.owner}]` : '';
+            const ownerLabel = isMyTreasure(t) ? 'あなた' : t.owner;
+            const ownerSuffix = ownerLabel ? ` [${ownerLabel}]` : '';
             markersHtml += `
                 <div class="map-pin-numbered ${isNext ? 'is-next' : ''}"
                     title="${idx + 1}. ${escapeHtml(t.label + ownerSuffix)} (${t.x.toFixed(1)}, ${t.y.toFixed(1)})"
@@ -1878,6 +2126,7 @@ import {
             const mv = step.move;
             const isTele = mv.method === 'teleport' || mv.method === 'area_entry';
             const isNext = idx === 0;
+            const isMine = isMyTreasure(t);
 
             let moveBadgeHtml = `<span class="route-move-badge is-fly">マウント直行</span>`;
             if (mv.method === 'area_entry') {
@@ -1886,12 +2135,15 @@ import {
                 moveBadgeHtml = `<span class="route-move-badge is-tele">テレポ▶ ${escapeHtml(mv.aetheryte)} (100G)</span>`;
             }
 
-            const ownerHtml = t.owner
-                ? `<span class="route-owner-badge">👤 ${escapeHtml(t.owner)}</span>`
-                : '';
+            let ownerHtml = '';
+            if (isMine) {
+                ownerHtml = `<span class="route-owner-badge is-mine">⭐ あなた</span>`;
+            } else if (t.owner) {
+                ownerHtml = `<span class="route-owner-badge">👤 ${escapeHtml(t.owner)}</span>`;
+            }
 
             listHtml += `
-                <div class="route-card ${isNext ? 'is-next' : ''} ${isTele ? 'is-teleport' : ''}">
+                <div class="route-card ${isNext ? 'is-next' : ''} ${isTele ? 'is-teleport' : ''} ${isMine ? 'is-mine' : ''}">
                     <div class="route-card-info">
                         <div class="route-card-top">
                             <span class="route-order-badge">${idx + 1}</span>
@@ -1992,12 +2244,24 @@ import {
             playerNameInput.value = session.playerName;
         }
 
-        const urlRoom = new URLSearchParams(location.search).get('room');
-        const initialRoom = urlRoom || session.roomCode || '';
+        const urlRoomRaw = new URLSearchParams(location.search).get('room');
+        const urlRoom = urlRoomRaw ? normalizeRoomCode(urlRoomRaw) : '';
+        const savedRoom = session.roomCode ? normalizeRoomCode(session.roomCode) : '';
 
-        if (initialRoom && isValidRoomCode(normalizeRoomCode(initialRoom))) {
-            roomCodeInput.value = normalizeRoomCode(initialRoom);
-            joinRoom(initialRoom, playerNameInput.value, { silent: !urlRoom });
+        if (urlRoom && isValidRoomCode(urlRoom)) {
+            roomCodeInput.value = urlRoom;
+            // すでに入室中だった部屋のリロード時のみ自動復帰し、招待URLからの新規参加時は入力欄にセットして待機
+            if (savedRoom && savedRoom === urlRoom) {
+                joinRoom(urlRoom, playerNameInput.value, { silent: false });
+            } else {
+                updateRoomUI();
+                if (!playerNameInput.value.trim()) {
+                    playerNameInput.focus();
+                }
+            }
+        } else if (savedRoom && isValidRoomCode(savedRoom)) {
+            roomCodeInput.value = savedRoom;
+            joinRoom(savedRoom, playerNameInput.value, { silent: true });
         } else {
             updateRoomUI();
         }
