@@ -471,6 +471,10 @@ import {
             return false;
         }
 
+        if (document.activeElement && typeof document.activeElement.blur === 'function') {
+            document.activeElement.blur();
+        }
+
         const trimmedInputName = String(rawName || '').trim().slice(0, 15);
         const playerName = trimmedInputName || 'メンバー';
         roomJoinBtn.disabled = true;
@@ -588,12 +592,11 @@ import {
 
             updateRoomUI();
 
-            // 入室後にカメラを起動し、カメラ枠を上端に合わせて表示
+            // 入室後にカメラを起動し、映像準備完了・レイアウト確定後にカメラ枠を上端へ合わせる
             isCameraPaused = false;
             updateCameraUIState();
             if (currentMode === 'mobile') {
                 await startCamera();
-                fitVideoToStage();
                 scrollToCameraStage();
             }
             if (isCvReady && isJsonReady) {
@@ -672,6 +675,38 @@ import {
     // =========================================================
     // カメラの起動・一時停止・再開
     // =========================================================
+    function waitForVideoReady(videoEl, timeoutMs = 1500) {
+        if (videoEl.readyState >= 2 && videoEl.videoWidth > 0) {
+            return Promise.resolve();
+        }
+        return new Promise((resolve) => {
+            let done = false;
+            const finish = () => {
+                if (done) return;
+                done = true;
+                videoEl.removeEventListener('loadeddata', finish);
+                videoEl.removeEventListener('playing', finish);
+                clearTimeout(timer);
+                resolve();
+            };
+            const timer = setTimeout(finish, timeoutMs);
+            videoEl.addEventListener('loadeddata', finish, { once: true });
+            videoEl.addEventListener('playing', finish, { once: true });
+        });
+    }
+
+    async function attachStreamToVideo(stream) {
+        currentStream = stream;
+        video.srcObject = stream;
+        try {
+            await video.play();
+        } catch (_) {
+            // autoplayで自動再生される場合は無視
+        }
+        await waitForVideoReady(video);
+        fitVideoToStage();
+    }
+
     async function startCamera() {
         if (!activeRoomCode || currentStream || isCameraPaused) return;
         cameraMsgEl.style.display = 'none';
@@ -692,8 +727,7 @@ import {
                 },
                 audio: false
             });
-            currentStream = stream;
-            video.srcObject = stream;
+            await attachStreamToVideo(stream);
         } catch (err) {
             try {
                 const stream = await navigator.mediaDevices.getUserMedia({
@@ -703,8 +737,7 @@ import {
                     },
                     audio: false
                 });
-                currentStream = stream;
-                video.srcObject = stream;
+                await attachStreamToVideo(stream);
             } catch (err2) {
                 showCameraWarning('カメラを起動できませんでした（' + err2.message + '）。下のボタンで貼り付けモードに切替できます。');
                 snapBtn.disabled = true;
@@ -727,11 +760,12 @@ import {
 
     function scrollToCameraStage() {
         if (currentMode !== 'mobile' || !activeRoomCode || isCameraPaused || !cameraStageEl) return;
-        requestAnimationFrame(() => {
-            requestAnimationFrame(() => {
-                cameraStageEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            });
-        });
+        setTimeout(() => {
+            if (currentMode !== 'mobile' || !activeRoomCode || isCameraPaused || !cameraStageEl) return;
+            fitVideoToStage();
+            cameraStageEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            setTimeout(fitVideoToStage, 450);
+        }, 180);
     }
 
     function pauseCamera(options = {}) {
@@ -752,7 +786,6 @@ import {
 
         try {
             await startCamera();
-            fitVideoToStage();
             scrollToCameraStage();
             if (isCvReady && isJsonReady) {
                 statusEl.textContent = getReadyStatusMessage();
@@ -906,7 +939,6 @@ import {
             if (modeToggleBtn) modeToggleBtn.textContent = '📋 PC用（貼り付け）に切替';
             if (activeRoomCode) {
                 await startCamera();
-                fitVideoToStage();
                 scrollToCameraStage();
             } else {
                 stopCamera();
