@@ -56,6 +56,7 @@ import {
     const ROOM_TTL_MS = 3 * 60 * 60 * 1000; // 部屋作成から3時間
     const DEFAULT_AREA_ID = 'リビングメモリー';
     const EXACT_SOLVE_LIMIT = 9;      // 9件以下は100%全探索、10件以上は高速近似へ自動切替
+    const COST_EPS = 1e-9;            // 浮動小数点誤差による端末間ルート差異を防止
 
     // 全体マップ画像の座標範囲（ピンの位置がズレる場合はここを微調整）
     const WORLD_MAP_BOUNDS = {
@@ -312,6 +313,17 @@ import {
         });
     }
 
+    function removeMyTreasureId(roomCode, treasureId) {
+        if (!roomCode || !treasureId) return;
+        const session = loadLocalSession();
+        if (session.myTreasureRoom !== roomCode || !Array.isArray(session.myTreasureIds)) return;
+        const filtered = session.myTreasureIds.filter((id) => id !== treasureId);
+        saveLocalSession({
+            myTreasureRoom: roomCode,
+            myTreasureIds: filtered
+        });
+    }
+
     function clearMyTreasureIds() {
         saveLocalSession({
             myTreasureRoom: '',
@@ -527,7 +539,11 @@ import {
                 addedTreasures = Object.entries(treasuresObj)
                     .filter(([, t]) => t && typeof t.x === 'number' && typeof t.y === 'number')
                     .map(([key, t]) => ({ id: key, ...t }))
-                    .sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0));
+                    .sort((a, b) => {
+                        const diff = (a.addedAt || 0) - (b.addedAt || 0);
+                        if (diff !== 0) return diff;
+                        return String(a.id).localeCompare(String(b.id));
+                    });
 
                 currentLocation = (data.currentLocation && typeof data.currentLocation.x === 'number')
                     ? data.currentLocation
@@ -1531,14 +1547,14 @@ import {
 
         for (const [name, aPos] of Object.entries(aetherytes)) {
             const d = calcDist(aPos, toPos);
-            if (d < minTeleDist) {
+            if (d + COST_EPS < minTeleDist) {
                 minTeleDist = d;
                 bestTele = name;
             }
         }
 
         const viaTeleCost = telePenalty + minTeleDist;
-        if (viaTeleCost < directDist) {
+        if (viaTeleCost + COST_EPS < directDist) {
             return { cost: viaTeleCost, method: 'teleport', aetheryte: bestTele, fee: 100 };
         }
         return { cost: directDist, method: 'fly', aetheryte: null, fee: 0 };
@@ -1581,6 +1597,26 @@ import {
         return { cost, intraFee, steps };
     }
 
+    function getRouteSignature(res) {
+        return res.steps
+            .map((s) => `${String(s.treasure.mapNo ?? 999).padStart(4, '0')}:${String(s.treasure.id || '')}`)
+            .join('|');
+    }
+
+    // 浮動小数点誤差を無視し、全端末で決定論的に同一ルートを選ぶ比較関数
+    function isBetterRouteResult(cand, best, candEntryName, bestEntryName) {
+        if (!best) return true;
+        if (cand.cost + COST_EPS < best.cost) return true;
+        if (best.cost + COST_EPS < cand.cost) return false;
+        if (cand.intraFee !== best.intraFee) return cand.intraFee < best.intraFee;
+
+        const sigA = getRouteSignature(cand);
+        const sigB = getRouteSignature(best);
+        if (sigA !== sigB) return sigA < sigB;
+
+        return String(candEntryName || '') < String(bestEntryName || '');
+    }
+
     // 10件以上の安全用：貪欲法 + 2-opt近似
     function buildGreedyOrder(targets, startPos, aetherytes, telePenalty) {
         const remaining = [...targets];
@@ -1592,7 +1628,7 @@ import {
             let bestCost = Infinity;
             for (let i = 0; i < remaining.length; i++) {
                 const mv = getIntraMove(cur, remaining[i], aetherytes, telePenalty);
-                if (mv.cost < bestCost) {
+                if (mv.cost + COST_EPS < bestCost) {
                     bestCost = mv.cost;
                     bestIdx = i;
                 }
@@ -1616,19 +1652,17 @@ import {
             ? [{ type: 'current', name: '現在地', pos: startPos }]
             : Object.entries(aetherytes).map(([name, pos]) => ({ type: 'aetheryte', name, pos }));
 
-        let bestTotalCost = Infinity;
-        let bestSteps = null;
-        let bestIntraFee = 0;
+        let bestResult = null;
+        let bestEntryName = '';
 
         if (targets.length <= EXACT_SOLVE_LIMIT) {
             const perms = getPermutations(targets);
             for (const sc of startCandidates) {
                 for (const perm of perms) {
                     const res = evaluateOrder(perm, sc, aetherytes, telePenalty);
-                    if (res.cost < bestTotalCost) {
-                        bestTotalCost = res.cost;
-                        bestSteps = res.steps;
-                        bestIntraFee = res.intraFee;
+                    if (isBetterRouteResult(res, bestResult, sc.name, bestEntryName)) {
+                        bestResult = res;
+                        bestEntryName = sc.name;
                     }
                 }
             }
@@ -1648,7 +1682,7 @@ import {
                                 ...order.slice(j + 1)
                             ];
                             const candRes = evaluateOrder(candidate, sc, aetherytes, telePenalty);
-                            if (candRes.cost + 1e-9 < bestRes.cost) {
+                            if (candRes.cost + COST_EPS < bestRes.cost) {
                                 order = candidate;
                                 bestRes = candRes;
                                 improved = true;
@@ -1657,20 +1691,19 @@ import {
                     }
                 }
 
-                if (bestRes.cost < bestTotalCost) {
-                    bestTotalCost = bestRes.cost;
-                    bestSteps = bestRes.steps;
-                    bestIntraFee = bestRes.intraFee;
+                if (isBetterRouteResult(bestRes, bestResult, sc.name, bestEntryName)) {
+                    bestResult = bestRes;
+                    bestEntryName = sc.name;
                 }
             }
         }
 
         return {
             areaId,
-            entryAetheryte: startPos ? null : bestSteps[0].move.aetheryte,
-            steps: bestSteps,
-            moveCost: bestTotalCost,
-            intraFee: bestIntraFee
+            entryAetheryte: startPos ? null : bestResult.steps[0].move.aetheryte,
+            steps: bestResult.steps,
+            moveCost: bestResult.cost,
+            intraFee: bestResult.intraFee
         };
     }
 
@@ -1719,9 +1752,21 @@ import {
             addedAt: getServerNow()
         };
 
-        const pushedRef = await push(ref(db, `rooms/${activeRoomCode}/treasures`), item);
-        if (pushedRef && pushedRef.key) {
-            addMyTreasureId(activeRoomCode, pushedRef.key);
+        // ローカル即時反映(onValue)より先に自分の追加IDを記録しておく
+        const treasuresRef = ref(db, `rooms/${activeRoomCode}/treasures`);
+        const newTreasureRef = push(treasuresRef);
+        const newKey = newTreasureRef.key;
+        if (newKey) {
+            addMyTreasureId(activeRoomCode, newKey);
+        }
+
+        try {
+            await set(newTreasureRef, item);
+        } catch (err) {
+            if (newKey) {
+                removeMyTreasureId(activeRoomCode, newKey);
+            }
+            throw err;
         }
 
         requestAnimationFrame(() => {
