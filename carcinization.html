@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>カーシニゼーション（カニ化）モーフィング</title>
+<style>
+  body {
+    margin: 0;
+    background: #0f172a;
+    color: #f8fafc;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    overflow: hidden;
+  }
+  h1 {
+    font-size: 1.4rem;
+    margin: 0 0 8px 0;
+    letter-spacing: 0.05em;
+  }
+  .subtitle {
+    font-size: 0.85rem;
+    color: #94a3b8;
+    margin-bottom: 16px;
+  }
+  canvas {
+    background: radial-gradient(circle at center, #1e293b 0%, #090d16 100%);
+    border-radius: 16px;
+    box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
+    max-width: 95vw;
+  }
+  .controls {
+    margin-top: 20px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    width: 340px;
+    max-width: 90vw;
+  }
+  .slider-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    font-size: 0.9rem;
+    font-weight: bold;
+  }
+  input[type="range"] {
+    flex: 1;
+    accent-color: #ef4444;
+    cursor: pointer;
+  }
+  button {
+    background: #ef4444;
+    color: white;
+    border: none;
+    padding: 10px 24px;
+    border-radius: 999px;
+    font-size: 0.95rem;
+    font-weight: bold;
+    cursor: pointer;
+    transition: background 0.2s, transform 0.1s;
+  }
+  button:hover {
+    background: #dc2626;
+  }
+  button:active {
+    transform: scale(0.97);
+  }
+  .status-text {
+    font-size: 0.9rem;
+    color: #cbd5e1;
+    height: 1.4em;
+  }
+</style>
+</head>
+<body>
+
+  <h1>CARCINIZATION MORPH</h1>
+  <div class="subtitle">収斂進化の終着点：人間 → カニ</div>
+
+  <canvas id="canvas" width="500" height="440"></canvas>
+
+  <div class="controls">
+    <div class="status-text" id="statusText">形態：ホモ・サピエンス (0%)</div>
+    <div class="slider-row">
+      <span>人間</span>
+      <input type="range" id="morphSlider" min="0" max="1" step="0.002" value="0">
+      <span>カニ</span>
+    </div>
+    <button id="toggleBtn">自動再生 / 一時停止</button>
+  </div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const slider = document.getElementById('morphSlider');
+const toggleBtn = document.getElementById('toggleBtn');
+const statusText = document.getElementById('statusText');
+
+let progress = 0;
+let playing = true;
+let direction = 1;
+let time = 0;
+
+function lerp(a, b, t) {
+  return a + (b - a) * t;
+}
+
+function easeInOutCubic(t) {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
+function lerpColor(c1, c2, t) {
+  const r = Math.round(lerp(c1.r, c2.r, t));
+  const g = Math.round(lerp(c1.g, c2.g, t));
+  const b = Math.round(lerp(c1.b, c2.b, t));
+  return `rgb(${r}, ${g}, ${b})`;
+}
+
+// 胴体（人間の上半身 → カニの甲羅）の輪郭ポイント（12点）
+const humanTorso = [
+  {x: 0, y: -90}, {x: 32, y: -85}, {x: 48, y: -60}, {x: 42, y: -10},
+  {x: 36, y: 40}, {x: 38, y: 70}, {x: 0, y: 76}, {x: -38, y: 70},
+  {x: -36, y: 40}, {x: -42, y: -10}, {x: -48, y: -60}, {x: -32, y: -85}
+];
+
+const crabCarapace = [
+  {x: 0, y: -45}, {x: 58, y: -58}, {x: 105, y: -28}, {x: 112, y: 12},
+  {x: 85, y: 48}, {x: 42, y: 62}, {x: 0, y: 66}, {x: -42, y: 62},
+  {x: -85, y: 48}, {x: -112, y: 12}, {x: -105, y: -28}, {x: -58, y: -58}
+];
+
+function drawLeg(x0, y0, x1, y1, x2, y2, width, color) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.stroke();
+}
+
+function render() {
+  time += 0.05;
+  if (playing) {
+    progress += 0.004 * direction;
+    if (progress >= 1) {
+      progress = 1;
+      direction = -1;
+    } else if (progress <= 0) {
+      progress = 0;
+      direction = 1;
+    }
+    slider.value = progress;
+  } else {
+    progress = parseFloat(slider.value);
+  }
+
+  const t = easeInOutCubic(progress);
+  const pct = Math.round(progress * 100);
+
+  if (pct < 20) statusText.textContent = `形態：ホモ・サピエンス (${pct}%)`;
+  else if (pct < 50) statusText.textContent = `形態：骨格の扁平化・外骨格形成 (${pct}%)`;
+  else if (pct < 85) statusText.textContent = `形態：歩脚の分化・鉗脚（ハサミ）発達 (${pct}%)`;
+  else statusText.textContent = `形態：完全なるカニ（収斂進化完了） (${pct}%)`;
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.save();
+
+  const bob = Math.sin(time * 2) * lerp(2, 4, t);
+  ctx.translate(canvas.width / 2, canvas.height / 2 + lerp(10, 25, t) + bob);
+
+  const skinColor = {r: 245, g: 196, b: 168};
+  const limbSkinColor = {r: 230, g: 178, b: 150};
+  const shellColor = {r: 220, g: 52, b: 44};
+  const darkShell = {r: 185, g: 38, b: 32};
+  const strokeHuman = {r: 180, g: 130, b: 105};
+  const strokeCrab = {r: 135, g: 24, b: 20};
+
+  const bodyColor = lerpColor(skinColor, shellColor, t);
+  const limbColor = lerpColor(limbSkinColor, darkShell, t);
+
+  // 1. カニの歩脚（左右3対＝6本）
+  const extraLegAlpha = Math.max(0, (t - 0.15) / 0.85);
+  if (extraLegAlpha > 0) {
+    ctx.save();
+    ctx.globalAlpha = extraLegAlpha;
+    const legConfigs = [
+      { y: -15, spread: 135, kneeY: -45, footY: 15, phase: 0 },
+      { y: 10,  spread: 150, kneeY: -15, footY: 55, phase: 1.5 },
+      { y: 35,  spread: 130, kneeY: 20,  footY: 90, phase: 3.0 }
+    ];
+    const sides = [-1, 1];
+    legConfigs.forEach((leg) => {
+      const wiggle = Math.sin(time * 2.5 + leg.phase) * 6 * t;
+      sides.forEach(side => {
+        const startX = side * lerp(20, 75, t);
+        const kneeX = side * lerp(30, leg.spread, t);
+        const footX = side * lerp(35, leg.spread + 25, t);
+        drawLeg(
+          startX, leg.y,
+          kneeX, leg.kneeY + wiggle,
+          footX, leg.footY - wiggle,
+          lerp(4, 11, t),
+          limbColor
+        );
+      });
+    });
+    ctx.restore();
+  }
+
+  // 2. 人間の脚 → カニの後ろ脚（第4歩脚）
+  const legWiggle = Math.sin(time * 2.5 + 4.5) * 6 * t;
+  [-1, 1].forEach(side => {
+    const hipX = side * lerp(20, 48, t);
+    const hipY = lerp(68, 52, t);
+    const kneeX = side * lerp(24, 95, t);
+    const kneeY = lerp(130, 58 + legWiggle, t);
+    const footX = side * lerp(26, 112, t);
+    const footY = lerp(190, 112 - legWiggle, t);
+    drawLeg(hipX, hipY, kneeX, kneeY, footX, footY, lerp(18, 9, t), limbColor);
+  });
+
+  // 3. 人間の腕 → カニのハサミ（鉗脚）
+  [-1, 1].forEach(side => {
+    const shX = side * lerp(45, 72, t);
+    const shY = lerp(-75, -38, t);
+    const elX = side * lerp(65, 115, t);
+    const elY = lerp(-20, -68, t);
+    const haX = side * lerp(70, 82, t);
+    const haY = lerp(35, -108, t);
+
+    drawLeg(shX, shY, elX, elY, haX, haY, lerp(15, 14, t), limbColor);
+
+    ctx.save();
+    ctx.translate(haX, haY);
+    ctx.rotate(side * lerp(0, -0.45, t));
+    ctx.fillStyle = bodyColor;
+
+    const clawW = lerp(9, 22, t);
+    const clawH = lerp(12, 28, t);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, clawW, clawH, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (t > 0.2) {
+      const pinchAngle = (0.2 + Math.sin(time * 3) * 0.12) * t;
+      const fingerLen = lerp(0, 34, t);
+      ctx.beginPath();
+      ctx.moveTo(-clawW * 0.6, -clawH * 0.4);
+      ctx.quadraticCurveTo(-clawW * 0.8, -clawH - fingerLen, 0, -clawH - fingerLen);
+      ctx.lineTo(0, -clawH * 0.5);
+      ctx.fill();
+
+      ctx.save();
+      ctx.rotate(side * pinchAngle);
+      ctx.beginPath();
+      ctx.moveTo(clawW * 0.6, -clawH * 0.4);
+      ctx.quadraticCurveTo(clawW * 0.8, -clawH - fingerLen * 0.9, 0, -clawH - fingerLen * 0.9);
+      ctx.lineTo(0, -clawH * 0.5);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+  });
+
+  // 4. 胴体 → カニの甲羅
+  ctx.fillStyle = bodyColor;
+  ctx.strokeStyle = lerpColor(strokeHuman, strokeCrab, t);
+  ctx.lineWidth = lerp(2, 4, t);
+  ctx.beginPath();
+  for (let i = 0; i < humanTorso.length; i++) {
+    const pHuman = humanTorso.at(i);
+    const pCrab = crabCarapace.at(i);
+    const x = lerp(pHuman.x, pCrab.x, t);
+    const y = lerp(pHuman.y, pCrab.y, t);
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // 甲羅の模様
+  if (t > 0.3) {
+    ctx.save();
+    ctx.globalAlpha = (t - 0.3) / 0.7 * 0.35;
+    ctx.strokeStyle = '#7f1d1d';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, -5, 45 * t, 0.2 * Math.PI, 0.8 * Math.PI);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(-38 * t, 10 * t, 25 * t, -0.3 * Math.PI, 0.4 * Math.PI);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(38 * t, 10 * t, 25 * t, 0.6 * Math.PI, 1.3 * Math.PI);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 5. 頭部 → 甲羅に埋没
+  const headScale = lerp(1, 0.15, t);
+  const headY = lerp(-128, -42, t);
+  if (headScale > 0.2) {
+    ctx.save();
+    ctx.translate(0, headY);
+    ctx.scale(headScale, headScale);
+    ctx.fillStyle = bodyColor;
+    ctx.beginPath();
+    ctx.arc(0, 0, 28, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = `rgba(40, 30, 25, ${1 - t})`;
+    ctx.beginPath();
+    ctx.arc(0, -6, 29, Math.PI, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // 6. 目（眼柄と複眼へ変化）
+  [-1, 1].forEach(side => {
+    const eyeX = side * lerp(10, 26, t);
+    const eyeY = lerp(-130, -64, t);
+    const eyeRadius = lerp(3.5, 6.5, t);
+
+    if (t > 0.25) {
+      ctx.strokeStyle = limbColor;
+      ctx.lineWidth = 5 * t;
+      ctx.beginPath();
+      ctx.moveTo(side * lerp(10, 22, t), lerp(-120, -45, t));
+      ctx.lineTo(eyeX, eyeY);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = t > 0.5 ? '#111827' : '#ffffff';
+    ctx.beginPath();
+    ctx.arc(eyeX, eyeY, eyeRadius, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = t > 0.5 ? '#ffffff' : '#111827';
+    ctx.beginPath();
+    ctx.arc(eyeX + (t > 0.5 ? -1.5 : 0), eyeY + (t > 0.5 ? -1.5 : 0), eyeRadius * 0.45, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  ctx.restore();
+  requestAnimationFrame(render);
+}
+
+toggleBtn.addEventListener('click', () => {
+  playing = !playing;
+});
+
+slider.addEventListener('input', () => {
+  playing = false;
+});
+
+render();
+</script>
+</body>
+</html>
