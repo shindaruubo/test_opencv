@@ -4,19 +4,29 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>宝の地図 G18 をやるんだよ</title>
+    <title>宝の地図 をやるんだよ</title>
     <script>
         (() => {
             try {
+                const DEFAULT_GRADE = 'g18';
+                const normalizeGrade = (g) => {
+                    const val = String(g || '').trim().toLowerCase();
+                    return /^[a-z0-9_-]{1,16}$/.test(val) ? val : '';
+                };
                 const raw = localStorage.getItem('ff14_g18_room_session_v1');
                 const session = raw ? JSON.parse(raw) : {};
                 const savedRoom = String(session.roomCode || '').trim().toUpperCase();
-                const urlRoomRaw = new URLSearchParams(location.search).get('room');
+                const savedGrade = normalizeGrade(session.roomGrade) || DEFAULT_GRADE;
+                const params = new URLSearchParams(location.search);
+                const activeGrade = normalizeGrade(params.get('grade')) || DEFAULT_GRADE;
+                const urlRoomRaw = params.get('room');
                 const urlRoom = urlRoomRaw ? urlRoomRaw.trim().toUpperCase() : '';
                 const isValid = (c) => /^[A-Z0-9_-]{3,16}$/.test(c);
-                const willAutoReconnect = urlRoom
-                    ? (isValid(urlRoom) && savedRoom === urlRoom)
-                    : isValid(savedRoom);
+                const willAutoReconnect = savedGrade === activeGrade && (
+                    urlRoom
+                        ? (isValid(urlRoom) && savedRoom === urlRoom)
+                        : isValid(savedRoom)
+                );
                 if (willAutoReconnect) {
                     document.documentElement.classList.add('is-room-reconnecting');
                 }
@@ -764,6 +774,34 @@
             display: none;
         }
 
+        .map-area-tabs {
+            display: none;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 6px;
+        }
+
+        .map-area-tab {
+            padding: 6px 12px;
+            font-size: 0.82rem;
+            font-weight: bold;
+            color: #334155;
+            background: #f1f5f9;
+            border: 1px solid #cbd5e1;
+            border-radius: 999px;
+            cursor: pointer;
+        }
+
+        .map-area-tab:hover {
+            background: #e2e8f0;
+        }
+
+        .map-area-tab.is-active {
+            color: #fff;
+            background: #0d6efd;
+            border-color: #0d6efd;
+        }
+
         .route-summary {
             padding: 8px 12px;
             border-radius: 6px;
@@ -1005,6 +1043,17 @@
             background: #ef4444;
         }
 
+        .route-area-badge {
+            display: inline-block;
+            font-size: 0.74rem;
+            font-weight: bold;
+            padding: 1px 6px;
+            border-radius: 4px;
+            background: #e0f2fe;
+            color: #0369a1;
+            border: 1px solid #bae6fd;
+        }
+
         .route-coord {
             font-size: 0.8rem;
             color: #64748b;
@@ -1150,7 +1199,7 @@
 </head>
 
 <body>
-    <h1>宝の地図 画像判定</h1>
+    <h1 id="page-heading">宝の地図 画像判定</h1>
     <div id="status">読み込み中...</div>
     <div id="json-status" style="display: none;"></div>
 
@@ -1169,13 +1218,16 @@
                     <div class="room-field">
                         <label for="room-code-input">部屋番号（英数字 3〜16文字）</label>
                         <div class="room-input-row">
-                            <input type="text" id="room-code-input" class="room-input" placeholder="例: G18PT" maxlength="16" autocomplete="off">
-                            <button type="button" id="room-gen-btn" class="room-gen-btn" title="ランダムな部屋番号を発行">🎲 発行</button>
+                            <input type="text" id="room-code-input" class="room-input" placeholder="例: G18PT"
+                                maxlength="16" autocomplete="off">
+                            <button type="button" id="room-gen-btn" class="room-gen-btn" title="ランダムな部屋番号を発行">🎲
+                                発行</button>
                         </div>
                     </div>
                     <div class="room-field">
                         <label for="player-name-input">あなたの名前（任意）</label>
-                        <input type="text" id="player-name-input" class="room-input" placeholder="例: なまえ" maxlength="15" autocomplete="nickname">
+                        <input type="text" id="player-name-input" class="room-input" placeholder="例: なまえ" maxlength="15"
+                            autocomplete="nickname">
                     </div>
                 </div>
                 <div id="room-error-msg" class="room-error-msg"></div>
@@ -1255,11 +1307,12 @@
 
         <!-- 全体マップ＆最適ルート表示エリア -->
         <div id="map-plot-panel" class="panel panel-stretch">
-            <div class="panel-title">全体マップ＆最適巡回ルート（リビング・メモリー）</div>
+            <div id="map-panel-title" class="panel-title">全体マップ＆最適巡回ルート</div>
+            <div id="map-area-tabs" class="map-area-tabs"></div>
             <div id="route-summary" class="route-summary"></div>
 
             <div class="world-map-wrap">
-                <img id="world-map-img" src="src/リビングメモリー全体.PNG" alt="リビングメモリー全体マップ">
+                <img id="world-map-img" alt="全体マップ">
                 <svg id="world-map-svg" viewBox="0 0 1000 1000" preserveAspectRatio="none"></svg>
                 <div id="world-map-markers"></div>
             </div>
@@ -1267,23 +1320,24 @@
             <div class="map-legend">
                 <span class="legend-item">
                     <svg class="legend-svg" width="24" height="12" viewBox="0 0 24 12" aria-hidden="true">
-                        <line x1="1" y1="6" x2="17" y2="6" stroke="#2563eb" stroke-width="2.5" stroke-linecap="round"/>
-                        <polygon points="15,2 23,6 15,10" fill="#2563eb"/>
+                        <line x1="1" y1="6" x2="17" y2="6" stroke="#2563eb" stroke-width="2.5" stroke-linecap="round" />
+                        <polygon points="15,2 23,6 15,10" fill="#2563eb" />
                     </svg>
                     マウント移動
                 </span>
                 <span class="legend-item">
                     <svg class="legend-svg" width="26" height="14" viewBox="0 0 26 14" aria-hidden="true">
-                        <path d="M 2 11 Q 12 1 20 8" fill="none" stroke="#9333ea" stroke-width="2.2" stroke-dasharray="3 2" stroke-linecap="round"/>
-                        <polygon points="18,4 25,10 16,11" fill="#9333ea"/>
+                        <path d="M 2 11 Q 12 1 20 8" fill="none" stroke="#9333ea" stroke-width="2.2"
+                            stroke-dasharray="3 2" stroke-linecap="round" />
+                        <polygon points="18,4 25,10 16,11" fill="#9333ea" />
                     </svg>
                     テレポ（跳躍）
                 </span>
                 <span class="legend-item">
                     <svg class="legend-svg" width="14" height="16" viewBox="0 0 24 28" aria-hidden="true">
-                        <polygon points="12,1 22,14 12,27 2,14" fill="#38bdf8" stroke="#ffffff" stroke-width="2"/>
-                        <polygon points="12,1 12,14 2,14" fill="#e0f2fe"/>
-                        <polygon points="12,14 22,14 12,27" fill="#0284c7"/>
+                        <polygon points="12,1 22,14 12,27 2,14" fill="#38bdf8" stroke="#ffffff" stroke-width="2" />
+                        <polygon points="12,1 12,14 2,14" fill="#e0f2fe" />
+                        <polygon points="12,14 22,14 12,27" fill="#0284c7" />
                     </svg>
                     エーテライト
                 </span>
@@ -1292,7 +1346,8 @@
 
             <div class="route-current-bar">
                 <span id="current-pos-display">現在地: 未設定（最短の始点を自動計算）</span>
-                <button type="button" id="clear-current-btn" class="sub-action-btn" style="display: none;">現在地を未設定に戻す</button>
+                <button type="button" id="clear-current-btn" class="sub-action-btn"
+                    style="display: none;">現在地を未設定に戻す</button>
             </div>
 
             <div class="route-list-header">
@@ -1320,7 +1375,7 @@
     <script>
         const s = document.createElement('script');
         s.type = 'module';
-        s.src = 'script/script.js?t=' + Date.now();
+        s.src = 'script/app.js?t=' + Date.now();
         s.onerror = () => {
             document.documentElement.classList.remove('is-room-reconnecting');
             const st = document.getElementById('status');
