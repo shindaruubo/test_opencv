@@ -93,12 +93,21 @@
     <div class="subtitle">使いたい機能を選んでください</div>
 
     <div class="menu-list">
-        <a href="./app.html" class="menu-card is-primary">
+        <a href="./app.html?grade=g18" class="menu-card is-primary">
             <div class="menu-title">🗺 宝の地図 画像判定（G18）</div>
             <div class="menu-desc">
                 スマホのカメラ撮影、またはPCのスクショ貼り付けで地図を判定します。
             </div>
         </a>
+
+        <!-- G17 対応完了後にコメントアウトを外して公開（それまでは URL に ?grade=g17 を直接指定して利用）
+        <a href="./app.html?grade=g17" class="menu-card is-primary">
+            <div class="menu-title">🗺 宝の地図 画像判定（G17）</div>
+            <div class="menu-desc">
+                スマホのカメラ撮影、またはPCのスクショ貼り付けで地図を判定します。
+            </div>
+        </a>
+        -->
 
         <a href="./carcinization.html" class="menu-card is-debug">
             <div class="menu-title"> 蟹</div>
@@ -107,19 +116,12 @@
             </div>
         </a>
 
-        <a href="./debug.html" class="menu-card is-debug">
-            <div class="menu-title">🛠 特徴点データ生成（debug）</div>
+        <a href="./features_generator.html" class="menu-card is-debug">
+            <div class="menu-title">🛠 特徴点データ生成（features_generator）</div>
             <div class="menu-desc">
                 features.json を作成。
             </div>
         </a>
-
-        <!-- 将来 G17 版などを増やすときは、ここをコピペして追加
-        <a href="./g17.html" class="menu-card is-primary">
-            <div class="menu-title">🗺 宝の地図 画像判定（G17テスト）</div>
-            <div class="menu-desc">40パターン用の実験ページです。</div>
-        </a>
-        -->
     </div>
 </body>
 
