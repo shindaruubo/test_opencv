@@ -266,7 +266,7 @@ import {
                 ? 'カメラ一時停止中（必要なときに再開できます）'
                 : '準備完了！カメラで地図を撮影してください。';
         }
-        return '準備完了！画像を貼り付け（Ctrl+V）または選択してください。';
+        return '準備完了  画像を貼り付け（Ctrl+V）または選択してください。';
     }
 
     // =========================================================
@@ -594,12 +594,12 @@ import {
             const memberRef = ref(db, `rooms/${code}/members/${myClientId}`);
             unsubConnected = onValue(ref(db, '.info/connected'), (connSnap) => {
                 if (connSnap.val() === true && activeRoomCode === code) {
-                    onDisconnect(memberRef).remove().catch(() => {});
+                    onDisconnect(memberRef).remove().catch(() => { });
                     set(memberRef, {
                         name: activePlayerName,
                         online: true,
                         lastSeen: serverTimestamp()
-                    }).catch(() => {});
+                    }).catch(() => { });
                 }
             });
 
@@ -677,7 +677,7 @@ import {
         } finally {
             setRoomReconnecting(false);
             roomJoinBtn.disabled = false;
-            roomJoinBtn.textContent = '🚪 この部屋に入る / 作成する';
+            roomJoinBtn.textContent = 'この部屋に入る / 作成する';
             if (isCvReady && isJsonReady) {
                 statusEl.textContent = getReadyStatusMessage();
             }
@@ -822,7 +822,7 @@ import {
         if (cameraToggleBtn) {
             cameraToggleBtn.textContent = isCameraPaused
                 ? '▶ カメラを再開する'
-                : '⏸ カメラを一時停止（節電）';
+                : '⏸ カメラを一時停止';
         }
     }
 
@@ -1572,7 +1572,7 @@ import {
     }
 
     // =========================================================
-    // 判定結果の本番UI描画（おちゃらけトーン＋1〜3位＋追加ボタン）
+    // 判定結果の本番UI描画
     // =========================================================
     function extractMapNumber(name) {
         const filename = String(name || '').split('/').pop() || '';
@@ -1604,10 +1604,10 @@ import {
         if (confidence === 'none' || !best) {
             judgeResultEl.innerHTML = `
                 <div class="result-hero is-none">
-                    <div class="result-badge">😵 わからん！！</div>
+                    <div class="result-badge">わからんが？</div>
                     <div class="result-comment">
-                        どれとも似てなさすぎる……！<br>
-                        緑枠いっぱいに地図を収めるか、ズーム（1.5x / 2.0x）で撮り直してみて！
+                        適当な写真撮ってない？<br>
+                        あるいはノイズが多いか、撮り直してみて
                     </div>
                 </div>
             `;
@@ -1615,17 +1615,17 @@ import {
         }
 
         let heroClass = 'is-mid';
-        let badgeText = '🤔 ……これか？';
-        let commentText = 'ちょっと自信ない……！ 下の他の候補とも見比べてみて！';
+        let badgeText = '……これか？';
+        let commentText = '他の候補とも見比べてみて';
 
         if (confidence === 'triple') {
             heroClass = 'is-high';
-            badgeText = '✨ これでしょ？';
-            commentText = 'たぶんこれで間違いないやつ！';
+            badgeText = 'これでしょ？';
+            commentText = 'これだべ？';
         } else if (confidence === 'streak') {
             heroClass = 'is-high';
-            badgeText = '🎯 これじゃない？';
-            commentText = 'かなり自信あり！ まあこれっしょ！';
+            badgeText = 'これ？';
+            commentText = '合ってるよな？';
         }
 
         const safeBestName = escapeHtml(best.name);
@@ -2418,7 +2418,7 @@ import {
         try {
             await navigator.clipboard.writeText(lines.join('\n'));
             const prev = copyMacroBtn.textContent;
-            copyMacroBtn.textContent = '✅ コピーしました！';
+            copyMacroBtn.textContent = 'コピーしました！';
             setTimeout(() => {
                 copyMacroBtn.textContent = prev;
             }, 1400);
