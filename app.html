@@ -5,6 +5,26 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>宝の地図 G18 をやるんだよ</title>
+    <script>
+        (() => {
+            try {
+                const raw = localStorage.getItem('ff14_g18_room_session_v1');
+                const session = raw ? JSON.parse(raw) : {};
+                const savedRoom = String(session.roomCode || '').trim().toUpperCase();
+                const urlRoomRaw = new URLSearchParams(location.search).get('room');
+                const urlRoom = urlRoomRaw ? urlRoomRaw.trim().toUpperCase() : '';
+                const isValid = (c) => /^[A-Z0-9_-]{3,16}$/.test(c);
+                const willAutoReconnect = urlRoom
+                    ? (isValid(urlRoom) && savedRoom === urlRoom)
+                    : isValid(savedRoom);
+                if (willAutoReconnect) {
+                    document.documentElement.classList.add('is-room-reconnecting');
+                }
+            } catch (_) {
+                // localStorage アクセス不可時は通常表示のまま続行
+            }
+        })();
+    </script>
     <style>
         * {
             box-sizing: border-box;
@@ -160,6 +180,33 @@
             color: #b91c1c;
             font-size: 0.82rem;
             text-align: center;
+        }
+
+        .room-reconnecting-bar {
+            display: none;
+            width: 100%;
+            padding: 14px 12px;
+            border-radius: 6px;
+            background: #f8fafc;
+            border: 1px dashed #cbd5e1;
+            color: #475569;
+            font-size: 0.9rem;
+            font-weight: bold;
+            text-align: center;
+            align-items: center;
+            justify-content: center;
+        }
+
+        html.is-room-reconnecting #room-join-form {
+            display: none !important;
+        }
+
+        html.is-room-reconnecting #room-reconnecting-bar {
+            display: flex;
+        }
+
+        html.is-room-reconnecting #camera-waiting-note {
+            display: none !important;
         }
 
         .room-active-bar {
@@ -1110,6 +1157,11 @@
     <!-- PT共有ルームパネル -->
     <div class="room-panel-wrap">
         <div id="room-panel" class="panel panel-stretch">
+            <!-- 自動復帰・再接続中 -->
+            <div id="room-reconnecting-bar" class="room-reconnecting-bar">
+                前回の共有ルームへ再接続しています...
+            </div>
+
             <!-- 未入室時 -->
             <div id="room-join-form" style="display: flex; flex-direction: column; gap: 10px;">
                 <div class="panel-title">🏠 PT共有ルーム（作成から3時間で自動リセット）</div>
@@ -1269,6 +1321,11 @@
         const s = document.createElement('script');
         s.type = 'module';
         s.src = 'script/script.js?t=' + Date.now();
+        s.onerror = () => {
+            document.documentElement.classList.remove('is-room-reconnecting');
+            const st = document.getElementById('status');
+            if (st) st.textContent = 'スクリプトの読み込みに失敗しました。ページを再読み込みしてください。';
+        };
         document.body.appendChild(s);
     </script>
 </body>
