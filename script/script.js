@@ -53,6 +53,7 @@ import {
 
     // 共有ルーム・ルート設定
     const SESSION_STORAGE_KEY = 'ff14_g18_room_session_v1';
+    const CAMERA_PAUSED_SESSION_KEY = 'ff14_g18_camera_paused_room_v1';
     const ROOM_TTL_MS = 3 * 60 * 60 * 1000; // 部屋作成から3時間
     const DEFAULT_AREA_ID = 'リビングメモリー';
     const EXACT_SOLVE_LIMIT = 9;      // 9件以下は100%全探索、10件以上は高速近似へ自動切替
@@ -157,6 +158,7 @@ import {
     let cameraZoom = 1.0;
     let isCameraPaused = false;
     let isJudging = false;
+    let isRoomReconnecting = document.documentElement.classList.contains('is-room-reconnecting');
 
     // ルート管理用の状態（Firebase同期）
     let addedTreasures = [];    // [{ id, mapNo, label, areaId, x, y, name, owner, addedAt }]
@@ -188,6 +190,11 @@ import {
 
     function getServerNow() {
         return Date.now() + serverTimeOffset;
+    }
+
+    function setRoomReconnecting(flag) {
+        isRoomReconnecting = Boolean(flag);
+        document.documentElement.classList.toggle('is-room-reconnecting', isRoomReconnecting);
     }
 
     // =========================================================
@@ -248,6 +255,9 @@ import {
     });
 
     function getReadyStatusMessage() {
+        if (isRoomReconnecting) {
+            return '前回の共有ルームへ再接続しています...';
+        }
         if (currentMode === 'mobile') {
             if (!activeRoomCode) {
                 return '準備完了！先に共有ルームへ入室してください。';
@@ -260,7 +270,7 @@ import {
     }
 
     // =========================================================
-    // ローカルセッション管理（クライアントID・部屋自動復帰・自分の追加ID）
+    // ローカルセッション管理（クライアントID・部屋自動復帰・自分の追加ID・カメラ状態）
     // =========================================================
     function getOrCreateClientId() {
         const session = loadLocalSession();
@@ -288,6 +298,31 @@ import {
         } catch (err) {
             console.warn('セッション保存をスキップしました:', err);
         }
+    }
+
+    function saveCameraPauseSession(roomCode, paused) {
+        try {
+            if (paused && roomCode) {
+                sessionStorage.setItem(CAMERA_PAUSED_SESSION_KEY, roomCode);
+            } else {
+                sessionStorage.removeItem(CAMERA_PAUSED_SESSION_KEY);
+            }
+        } catch (_) {
+            // sessionStorage 利用不可時は無視
+        }
+    }
+
+    function isCameraPausedInSession(roomCode) {
+        if (!roomCode) return false;
+        try {
+            return sessionStorage.getItem(CAMERA_PAUSED_SESSION_KEY) === roomCode;
+        } catch (_) {
+            return false;
+        }
+    }
+
+    function clearCameraPauseSession() {
+        saveCameraPauseSession('', false);
     }
 
     function getMyTreasureIdsSet(roomCode) {
@@ -419,6 +454,18 @@ import {
         }
     }
 
+    function checkRoomExpirationNow() {
+        if (!activeRoomCode || !roomExpiresAt) return false;
+        if (getServerNow() > roomExpiresAt) {
+            leaveRoom({
+                skipMemberRemove: true,
+                expiredMessage: `部屋 [${activeRoomCode}] の有効期限（3時間）が切れました。`
+            });
+            return true;
+        }
+        return false;
+    }
+
     async function leaveRoom(options = {}) {
         const prevRoom = activeRoomCode;
         cleanupRoomListeners();
@@ -444,6 +491,7 @@ import {
         if (!options.keepSession) {
             saveLocalSession({ roomCode: '' });
             clearMyTreasureIds();
+            clearCameraPauseSession();
             const url = new URL(location.href);
             if (url.searchParams.has('room')) {
                 url.searchParams.delete('room');
@@ -464,14 +512,18 @@ import {
     }
 
     async function joinRoom(rawCode, rawName, options = {}) {
+        const createIfMissing = options.createIfMissing !== false;
+        const isAutoReconnect = Boolean(options.isAutoReconnect);
+
         showRoomError('');
         const code = normalizeRoomCode(rawCode);
         if (!isValidRoomCode(code)) {
+            setRoomReconnecting(false);
             showRoomError('部屋番号は 3〜16文字の半角英数字（または - _）で入力してください。');
             return false;
         }
 
-        if (document.activeElement && typeof document.activeElement.blur === 'function') {
+        if (!isAutoReconnect && document.activeElement && typeof document.activeElement.blur === 'function') {
             document.activeElement.blur();
         }
 
@@ -491,9 +543,21 @@ import {
             const snap = await get(roomRef);
             const now = getServerNow();
             const existing = snap.val();
+            const isMissingOrExpired = !existing || typeof existing.expiresAt !== 'number' || now > existing.expiresAt;
 
-            // 新規部屋、または3時間の生存期間切れの場合は初期化して作成
-            if (!existing || typeof existing.expiresAt !== 'number' || now > existing.expiresAt) {
+            if (isMissingOrExpired) {
+                if (!createIfMissing) {
+                    // 自動復帰時は期限切れ・消滅済みの部屋を新規作成せず未入室フォームへ戻す
+                    saveLocalSession({ roomCode: '' });
+                    clearMyTreasureIds();
+                    clearCameraPauseSession();
+                    updateRoomUI();
+                    updateCameraUIState();
+                    showRoomError(`部屋 [${code}] は有効期限（3時間）が切れたか終了しています。新しく部屋を作成してください。`);
+                    return false;
+                }
+
+                // 新規部屋、または3時間の生存期間切れの場合は初期化して作成
                 await set(roomRef, {
                     createdAt: serverTimestamp(),
                     expiresAt: now + ROOM_TTL_MS,
@@ -502,6 +566,7 @@ import {
                 });
                 roomExpiresAt = now + ROOM_TTL_MS;
                 clearMyTreasureIds();
+                clearCameraPauseSession();
             } else {
                 roomExpiresAt = existing.expiresAt;
                 const prevSession = loadLocalSession();
@@ -579,40 +644,43 @@ import {
 
             // 残り時間表示と期限切れ監視タイマー（30秒ごと）
             ttlTimerId = setInterval(() => {
-                if (!activeRoomCode || !roomExpiresAt) return;
-                if (getServerNow() > roomExpiresAt) {
-                    leaveRoom({
-                        skipMemberRemove: true,
-                        expiredMessage: `部屋 [${activeRoomCode}] の有効期限（3時間）が切れました。`
-                    });
-                    return;
+                if (checkRoomExpirationNow()) return;
+                if (activeRoomCode && roomExpiresAt) {
+                    roomTtlDisplayEl.textContent = formatRemainingTtl(roomExpiresAt);
                 }
-                roomTtlDisplayEl.textContent = formatRemainingTtl(roomExpiresAt);
             }, 30000);
 
             updateRoomUI();
 
-            // 入室後にカメラを起動し、映像準備完了・レイアウト確定後にカメラ枠を上端へ合わせる
-            isCameraPaused = false;
-            updateCameraUIState();
-            if (currentMode === 'mobile') {
-                await startCamera();
-                scrollToCameraStage();
+            // 自動復帰時は一時停止状態をタブ単位で維持し、手動入室時はカメラ起動＋自動スクロール
+            isCameraPaused = isAutoReconnect ? isCameraPausedInSession(code) : false;
+            if (!isAutoReconnect) {
+                clearCameraPauseSession();
             }
-            if (isCvReady && isJsonReady) {
-                statusEl.textContent = getReadyStatusMessage();
+            updateCameraUIState();
+            if (currentMode === 'mobile' && !isCameraPaused) {
+                await startCamera();
+                if (!isAutoReconnect) {
+                    scrollToCameraStage();
+                }
             }
 
             return true;
         } catch (err) {
             console.error('入室エラー:', err);
-            if (!options.silent) {
+            if (isAutoReconnect) {
+                showRoomError('前回の共有ルームへの接続に失敗しました。通信環境を確認して再度お試しください。');
+            } else if (!options.silent) {
                 showRoomError('部屋への接続に失敗しました: ' + (err.message || err));
             }
             return false;
         } finally {
+            setRoomReconnecting(false);
             roomJoinBtn.disabled = false;
             roomJoinBtn.textContent = '🚪 この部屋に入る / 作成する';
+            if (isCvReady && isJsonReady) {
+                statusEl.textContent = getReadyStatusMessage();
+            }
         }
     }
 
@@ -771,6 +839,7 @@ import {
     function pauseCamera(options = {}) {
         if (!options.force && (isJudging || isCameraPaused)) return;
         isCameraPaused = true;
+        saveCameraPauseSession(activeRoomCode, true);
         stopCamera();
         updateCameraUIState();
         if (!options.silentStatus && isCvReady && isJsonReady) {
@@ -781,6 +850,7 @@ import {
     async function resumeCamera() {
         if (isJudging || !isCameraPaused || !activeRoomCode) return;
         isCameraPaused = false;
+        saveCameraPauseSession(activeRoomCode, false);
         updateCameraUIState();
         if (cameraToggleBtn) cameraToggleBtn.disabled = true;
 
@@ -887,19 +957,28 @@ import {
         isResumingCamera = true;
 
         try {
-            const track = currentStream?.getVideoTracks?.()[0];
+            let track = currentStream?.getVideoTracks?.()[0];
+
+            // スリープ復帰直後の一時的な muted 状態に備え、少し待ってから再判定
+            if (track && track.readyState === 'live' && track.muted) {
+                await sleep(350);
+                if (!activeRoomCode || isCameraPaused || currentMode !== 'mobile') return;
+                track = currentStream?.getVideoTracks?.()[0];
+            }
 
             if (!track || track.readyState !== 'live' || track.muted) {
                 stopCamera();
                 await startCamera();
             } else {
-                const stream = currentStream;
-                video.srcObject = null;
-                video.srcObject = stream;
-                try {
-                    await video.play();
-                } catch (_) {
-                    // autoplayで自動再生される場合は無視
+                if (video.srcObject !== currentStream) {
+                    video.srcObject = currentStream;
+                }
+                if (video.paused || video.ended) {
+                    try {
+                        await video.play();
+                    } catch (_) {
+                        // autoplayで自動再生される場合は無視
+                    }
                 }
             }
 
@@ -910,21 +989,28 @@ import {
         }
     }
 
+    function handleAppResume() {
+        if (activeRoomCode) {
+            if (checkRoomExpirationNow()) {
+                return;
+            }
+            if (roomTtlDisplayEl && roomExpiresAt) {
+                roomTtlDisplayEl.textContent = formatRemainingTtl(roomExpiresAt);
+            }
+            goOnline(db);
+        }
+        handleCameraResume();
+    }
+
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {
-            if (activeRoomCode) {
-                goOnline(db);
-            }
-            handleCameraResume();
+            handleAppResume();
         }
     });
 
     window.addEventListener('pageshow', (e) => {
         if (e.persisted) {
-            if (activeRoomCode) {
-                goOnline(db);
-            }
-            handleCameraResume();
+            handleAppResume();
         }
     });
 
@@ -935,6 +1021,7 @@ import {
 
         if (mode === 'mobile') {
             isCameraPaused = false;
+            clearCameraPauseSession();
             updateCameraUIState();
             if (modeToggleBtn) modeToggleBtn.textContent = '📋 PC用（貼り付け）に切替';
             if (activeRoomCode) {
@@ -2362,8 +2449,13 @@ import {
             roomCodeInput.value = urlRoom;
             // すでに入室中だった部屋のリロード時のみ自動復帰し、招待URLからの新規参加時は入力欄にセットして待機
             if (savedRoom && savedRoom === urlRoom) {
-                joinRoom(urlRoom, playerNameInput.value, { silent: false });
+                joinRoom(urlRoom, playerNameInput.value, {
+                    silent: false,
+                    createIfMissing: false,
+                    isAutoReconnect: true
+                });
             } else {
+                setRoomReconnecting(false);
                 updateRoomUI();
                 updateCameraUIState();
                 if (!playerNameInput.value.trim()) {
@@ -2372,8 +2464,13 @@ import {
             }
         } else if (savedRoom && isValidRoomCode(savedRoom)) {
             roomCodeInput.value = savedRoom;
-            joinRoom(savedRoom, playerNameInput.value, { silent: true });
+            joinRoom(savedRoom, playerNameInput.value, {
+                silent: true,
+                createIfMissing: false,
+                isAutoReconnect: true
+            });
         } else {
+            setRoomReconnecting(false);
             updateRoomUI();
             updateCameraUIState();
         }
