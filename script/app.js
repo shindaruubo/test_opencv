@@ -152,6 +152,7 @@ import {
     let selectedMapAreaId = null;
     let keepEmptySelectedArea = false;
     let lastRouteTabsKey = '';
+    let lastFirstAreaId = '';
 
     let savedFeaturesList = [];
     let isCvReady = false;
@@ -538,6 +539,7 @@ import {
         selectedMapAreaId = null;
         keepEmptySelectedArea = false;
         lastRouteTabsKey = '';
+        lastFirstAreaId = '';
         isCameraPaused = false;
 
         stopCamera();
@@ -2409,13 +2411,18 @@ import {
             lastRouteTabsKey = routeTabsKey;
         }
 
+        const nextFirstAreaId = ordered[0] || defaultAreaId;
+        const firstAreaChanged = Boolean(nextFirstAreaId) && nextFirstAreaId !== lastFirstAreaId;
+        lastFirstAreaId = nextFirstAreaId;
+
         const selectedCount = selectedMapAreaId ? (counts.get(selectedMapAreaId) || 0) : 0;
         if (
             !selectedMapAreaId ||
             !ordered.includes(selectedMapAreaId) ||
+            firstAreaChanged ||
             (!keepEmptySelectedArea && route.steps.length > 0 && selectedCount === 0)
         ) {
-            selectedMapAreaId = ordered[0] || defaultAreaId;
+            selectedMapAreaId = nextFirstAreaId;
         }
 
         const areaDisplay = configAreas[selectedMapAreaId]?.displayName || selectedMapAreaId || '';
@@ -2670,6 +2677,10 @@ import {
         const shouldShowPanel = Boolean(activeRoomCode) && isConfigReady && (addedTreasures.length > 0 || Boolean(currentLocation));
         if (!shouldShowPanel) {
             mapPlotPanelEl.style.display = 'none';
+            selectedMapAreaId = null;
+            keepEmptySelectedArea = false;
+            lastRouteTabsKey = '';
+            lastFirstAreaId = '';
             lastCalculatedRoute = { steps: [], totalFee: 0, totalDist: 0 };
             return;
         }
