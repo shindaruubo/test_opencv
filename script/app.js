@@ -169,6 +169,7 @@ import {
     // ルート管理用の状態（Firebase同期）
     let addedTreasures = [];    // [{ id, mapNo, label, areaId, x, y, name, owner, addedAt }]
     let currentLocation = null; // { areaId, x, y, label }
+    let visitedAreas = {};      // { [areaId]: number }
     let lastCalculatedRoute = { steps: [], totalFee: 0, totalDist: 0 };
 
     // Firebase ルーム状態
@@ -536,6 +537,7 @@ import {
         onlineMembers = [];
         addedTreasures = [];
         currentLocation = null;
+        visitedAreas = {};
         selectedMapAreaId = null;
         keepEmptySelectedArea = false;
         lastRouteTabsKey = '';
@@ -619,7 +621,8 @@ import {
                     createdAt: serverTimestamp(),
                     expiresAt: now + ROOM_TTL_MS,
                     currentLocation: null,
-                    treasures: null
+                    treasures: null,
+                    visitedAreas: null
                 });
                 roomExpiresAt = now + ROOM_TTL_MS;
                 clearMyTreasureIds();
@@ -690,6 +693,10 @@ import {
                 currentLocation = (data.currentLocation && typeof data.currentLocation.x === 'number')
                     ? data.currentLocation
                     : null;
+
+                visitedAreas = (data.visitedAreas && typeof data.visitedAreas === 'object')
+                    ? data.visitedAreas
+                    : {};
 
                 const membersObj = data.members || {};
                 onlineMembers = Object.values(membersObj)
@@ -2018,6 +2025,11 @@ import {
         return { order: bestOrder, interFee: bestFee };
     }
 
+    function getAreaVisitedCount(areaId) {
+        const val = Number(visitedAreas?.[areaId]);
+        return Number.isFinite(val) && val > 0 ? Math.floor(val) : 0;
+    }
+
     function planCurrentAreaRoute() {
         if (addedTreasures.length === 0) {
             return { steps: [], totalFee: 0, totalDist: 0 };
@@ -2046,19 +2058,31 @@ import {
         }
 
         if (remainingAreas.length > 0) {
-            const { order, interFee } = solveAreaOrder(prevAreaId, remainingAreas);
-            totalFee += interFee;
+            // 巡回済み回数が少ないエリアグループから順に消化する
+            const tiersMap = new Map();
+            for (const aId of remainingAreas) {
+                const vCount = getAreaVisitedCount(aId);
+                if (!tiersMap.has(vCount)) tiersMap.set(vCount, []);
+                tiersMap.get(vCount).push(aId);
+            }
 
-            for (const aId of order) {
-                const areaRes = solveArea(aId, groups[aId], null, configTelePenalty);
-                const areaEnterFee = prevAreaId ? getAreaFee(prevAreaId, aId) : 0;
+            const sortedTiers = Array.from(tiersMap.keys()).sort((a, b) => a - b);
+            for (const tier of sortedTiers) {
+                const tierAreas = tiersMap.get(tier);
+                const { order, interFee } = solveAreaOrder(prevAreaId, tierAreas);
+                totalFee += interFee;
 
-                areaRes.steps.forEach((s, idx) => {
-                    finalSteps.push({ ...s, interAreaFee: idx === 0 ? areaEnterFee : 0 });
-                });
-                totalFee += areaRes.intraFee;
-                totalDist += areaRes.moveCost;
-                prevAreaId = aId;
+                for (const aId of order) {
+                    const areaRes = solveArea(aId, groups[aId], null, configTelePenalty);
+                    const areaEnterFee = prevAreaId ? getAreaFee(prevAreaId, aId) : 0;
+
+                    areaRes.steps.forEach((s, idx) => {
+                        finalSteps.push({ ...s, interAreaFee: idx === 0 ? areaEnterFee : 0 });
+                    });
+                    totalFee += areaRes.intraFee;
+                    totalDist += areaRes.moveCost;
+                    prevAreaId = aId;
+                }
             }
         }
 
@@ -2133,18 +2157,29 @@ import {
         const done = addedTreasures.find((t) => t.id === treasureId);
         if (!done) return;
 
+        const prevAreaId = currentLocation ? (currentLocation.areaId || defaultAreaId) : null;
+        const nextAreaId = done.areaId || defaultAreaId;
+
         const newCurrent = {
-            areaId: done.areaId,
+            areaId: nextAreaId,
             x: done.x,
             y: done.y,
             label: `${done.label} (${done.x.toFixed(1)}, ${done.y.toFixed(1)})`
         };
 
+        const patch = {
+            [`treasures/${treasureId}`]: null,
+            currentLocation: newCurrent
+        };
+
+        // 現在地が別エリアへ移動したタイミングで、移動前のエリアを巡回済みにする
+        if (prevAreaId && nextAreaId && prevAreaId !== nextAreaId) {
+            const nextVisitedCount = Math.min(100, getAreaVisitedCount(prevAreaId) + 1);
+            patch[`visitedAreas/${prevAreaId}`] = nextVisitedCount;
+        }
+
         try {
-            await update(ref(db, `rooms/${activeRoomCode}`), {
-                [`treasures/${treasureId}`]: null,
-                currentLocation: newCurrent
-            });
+            await update(ref(db, `rooms/${activeRoomCode}`), patch);
         } catch (err) {
             alert('消化の更新に失敗しました: ' + (err.message || err));
         }
@@ -2161,13 +2196,14 @@ import {
 
     async function resetAllRoute() {
         if (!activeRoomCode) return;
-        if (addedTreasures.length === 0 && !currentLocation) return;
+        if (addedTreasures.length === 0 && !currentLocation && Object.keys(visitedAreas).length === 0) return;
         if (!confirm('この共有部屋の地図リストと現在地をすべて消去しますか？（PT全員の画面から消えます）')) return;
 
         try {
             await update(ref(db, `rooms/${activeRoomCode}`), {
                 treasures: null,
-                currentLocation: null
+                currentLocation: null,
+                visitedAreas: null
             });
             clearMyTreasureIds();
         } catch (err) {
