@@ -150,6 +150,8 @@ import {
     let configTelePenalty = DEFAULT_TELE_PENALTY;
     let defaultAreaId = '';
     let selectedMapAreaId = null;
+    let keepEmptySelectedArea = false;
+    let lastRouteTabsKey = '';
 
     let savedFeaturesList = [];
     let isCvReady = false;
@@ -534,6 +536,8 @@ import {
         addedTreasures = [];
         currentLocation = null;
         selectedMapAreaId = null;
+        keepEmptySelectedArea = false;
+        lastRouteTabsKey = '';
         isCameraPaused = false;
 
         stopCamera();
@@ -2399,8 +2403,18 @@ import {
 
     function renderMapAreaTabs(route) {
         const { ordered, counts } = getDisplayAreaList(route);
+        const routeTabsKey = route.steps.map((s) => String(s.treasure.id || '')).join(',');
+        if (routeTabsKey !== lastRouteTabsKey) {
+            keepEmptySelectedArea = false;
+            lastRouteTabsKey = routeTabsKey;
+        }
 
-        if (!selectedMapAreaId || !ordered.includes(selectedMapAreaId)) {
+        const selectedCount = selectedMapAreaId ? (counts.get(selectedMapAreaId) || 0) : 0;
+        if (
+            !selectedMapAreaId ||
+            !ordered.includes(selectedMapAreaId) ||
+            (!keepEmptySelectedArea && route.steps.length > 0 && selectedCount === 0)
+        ) {
             selectedMapAreaId = ordered[0] || defaultAreaId;
         }
 
@@ -2433,7 +2447,9 @@ import {
             if (!btn) return;
             const areaId = btn.dataset.areaId;
             if (!areaId || areaId === selectedMapAreaId) return;
+            const { counts } = getDisplayAreaList(lastCalculatedRoute);
             selectedMapAreaId = areaId;
+            keepEmptySelectedArea = (counts.get(areaId) || 0) === 0;
             renderMapAreaTabs(lastCalculatedRoute);
             drawWorldMapOverlay(lastCalculatedRoute);
         });
