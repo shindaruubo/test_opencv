@@ -106,7 +106,7 @@ import {
 
     const cameraPanelEl = document.getElementById('camera-panel');
     const cameraStageEl = cameraPanelEl ? cameraPanelEl.querySelector('.camera-stage') : null;
-    const video = document.getElementById('video');
+    let video = document.getElementById('video');
     const guideBox = document.getElementById('guide-box');
     const cameraMsgEl = document.getElementById('camera-msg');
     const snapBtn = document.getElementById('snap');
@@ -838,6 +838,7 @@ import {
         }
         await waitForVideoReady(video);
         fitVideoToStage();
+        requestAnimationFrame(fitVideoToStage);
     }
 
     async function startCamera() {
@@ -920,6 +921,7 @@ import {
         if (cameraToggleBtn) cameraToggleBtn.disabled = true;
 
         try {
+            await new Promise((resolve) => requestAnimationFrame(resolve));
             await startCamera();
             scrollToCameraStage();
             if (isCvReady && isConfigReady && isJsonReady) {
@@ -957,36 +959,44 @@ import {
         return /iPhone|iPad|iPod|Android/i.test(ua) || isTouchMac;
     }
 
+    function bindVideoEvents(videoEl) {
+        if (!videoEl) return;
+        videoEl.addEventListener('loadedmetadata', fitVideoToStage);
+        videoEl.addEventListener('resize', fitVideoToStage);
+    }
+
+    function resetVideoElement() {
+        if (!video || !video.parentElement) return video;
+        const fresh = document.createElement('video');
+        fresh.id = 'video';
+        fresh.autoplay = true;
+        fresh.playsInline = true;
+        fresh.muted = true;
+        fresh.setAttribute('autoplay', '');
+        fresh.setAttribute('playsinline', '');
+        fresh.setAttribute('muted', '');
+        video.srcObject = null;
+        video.replaceWith(fresh);
+        video = fresh;
+        bindVideoEvents(video);
+        return video;
+    }
+
     function stopCamera() {
         if (currentStream) {
             currentStream.getTracks().forEach((track) => track.stop());
             currentStream = null;
         }
-        video.srcObject = null;
-        video.style.width = '';
-        video.style.height = '';
+        resetVideoElement();
     }
 
     function fitVideoToStage() {
-        const vw = video.videoWidth;
-        const vh = video.videoHeight;
-        const stage = video.parentElement;
-        if (!vw || !vh || !stage) return;
-
-        const sw = stage.clientWidth;
-        const sh = stage.clientHeight;
-        if (!sw || !sh) return;
-
-        const videoAspect = vw / vh;
-        const stageAspect = sw / sh;
-
-        if (videoAspect < stageAspect) {
-            video.style.width = `${100 * cameraZoom}%`;
-            video.style.height = `${(stageAspect / videoAspect) * 100 * cameraZoom}%`;
-        } else {
-            video.style.height = `${100 * cameraZoom}%`;
-            video.style.width = `${(videoAspect / stageAspect) * 100 * cameraZoom}%`;
-        }
+        if (!video) return;
+        video.style.width = '';
+        video.style.height = '';
+        video.style.transform = cameraZoom === 1
+            ? 'translate(-50%, -50%)'
+            : `translate(-50%, -50%) scale(${cameraZoom})`;
     }
 
     function setCameraZoom(zoom) {
@@ -1006,8 +1016,7 @@ import {
         });
     });
 
-    video.addEventListener('loadedmetadata', fitVideoToStage);
-    video.addEventListener('resize', fitVideoToStage);
+    bindVideoEvents(video);
     window.addEventListener('resize', () => {
         fitVideoToStage();
         if (activeRoomCode && isConfigReady && (addedTreasures.length > 0 || currentLocation)) {
