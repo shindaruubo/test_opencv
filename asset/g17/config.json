@@ -168,281 +168,281 @@
       "file": "1_orqopacha_1.webp",
       "areaId": "オルコパチャ",
       "mapNo": 1,
-      "x": 0,
-      "y": 0
+      "x": 13.7,
+      "y": 14.2
     },
     {
       "file": "1_orqopacha_2.webp",
       "areaId": "オルコパチャ",
       "mapNo": 2,
-      "x": 10.3,
-      "y": 35.9
+      "x": 17.0,
+      "y": 23.3
     },
     {
       "file": "1_orqopacha_3.webp",
       "areaId": "オルコパチャ",
       "mapNo": 3,
-      "x": 18.6,
-      "y": 15.8
+      "x": 15.8,
+      "y": 30.6
     },
     {
       "file": "1_orqopacha_4.webp",
       "areaId": "オルコパチャ",
       "mapNo": 4,
-      "x": 20.2,
-      "y": 23.0
+      "x": 21.6,
+      "y": 23.9
     },
     {
       "file": "1_orqopacha_5.webp",
       "areaId": "オルコパチャ",
       "mapNo": 5,
-      "x": 25.0,
-      "y": 6.9
+      "x": 21.6,
+      "y": 26.0
     },
     {
       "file": "1_orqopacha_6.webp",
       "areaId": "オルコパチャ",
       "mapNo": 6,
-      "x": 31.0,
-      "y": 18.1
+      "x": 29.0,
+      "y": 24.0
     },
     {
       "file": "1_orqopacha_7.webp",
       "areaId": "オルコパチャ",
       "mapNo": 7,
-      "x": 38.5,
-      "y": 28.1
+      "x": 34.1,
+      "y": 29.0
     },
     {
       "file": "1_orqopacha_8.webp",
       "areaId": "オルコパチャ",
       "mapNo": 8,
-      "x": 35.0,
-      "y": 35.3
+      "x": 34.2,
+      "y": 32.5
     },
     {
       "file": "2_kozamauka_1.webp",
       "areaId": "コザマルカ",
       "mapNo": 9,
-      "x": 0,
-      "y": 0
+      "x": 6.8,
+      "y": 19.4
     },
     {
       "file": "2_kozamauka_2.webp",
       "areaId": "コザマルカ",
       "mapNo": 10,
-      "x": 10.3,
-      "y": 35.9
+      "x": 9.0,
+      "y": 33.9
     },
     {
       "file": "2_kozamauka_3.webp",
       "areaId": "コザマルカ",
       "mapNo": 11,
-      "x": 18.6,
-      "y": 15.8
+      "x": 20.0,
+      "y": 6.9
     },
     {
       "file": "2_kozamauka_4.webp",
       "areaId": "コザマルカ",
       "mapNo": 12,
-      "x": 20.2,
-      "y": 23.0
+      "x": 18.9,
+      "y": 22.5
     },
     {
       "file": "2_kozamauka_5.webp",
       "areaId": "コザマルカ",
       "mapNo": 13,
-      "x": 25.0,
-      "y": 6.9
+      "x": 31.3,
+      "y": 14.9
     },
     {
       "file": "2_kozamauka_6.webp",
       "areaId": "コザマルカ",
       "mapNo": 14,
-      "x": 31.0,
-      "y": 18.1
+      "x": 32.2,
+      "y": 36.1
     },
     {
       "file": "2_kozamauka_7.webp",
       "areaId": "コザマルカ",
       "mapNo": 15,
-      "x": 38.5,
-      "y": 28.1
+      "x": 36.8,
+      "y": 6.2
     },
     {
       "file": "2_kozamauka_8.webp",
       "areaId": "コザマルカ",
       "mapNo": 16,
-      "x": 35.0,
-      "y": 35.3
+      "x": 37.9,
+      "y": 21.8
     },
     {
       "file": "3_yaktel_1.webp",
       "areaId": "ヤクテル樹海",
       "mapNo": 17,
-      "x": 0,
-      "y": 0
+      "x": 5.6,
+      "y": 19.6
     },
     {
       "file": "3_yaktel_2.webp",
       "areaId": "ヤクテル樹海",
       "mapNo": 18,
-      "x": 10.3,
-      "y": 35.9
+      "x": 11.3,
+      "y": 33.2
     },
     {
       "file": "3_yaktel_3.webp",
       "areaId": "ヤクテル樹海",
       "mapNo": 19,
-      "x": 18.6,
-      "y": 15.8
+      "x": 15.5,
+      "y": 26.8
     },
     {
       "file": "3_yaktel_4.webp",
       "areaId": "ヤクテル樹海",
       "mapNo": 20,
-      "x": 20.2,
-      "y": 23.0
+      "x": 22.6,
+      "y": 5.7
     },
     {
       "file": "3_yaktel_5.webp",
       "areaId": "ヤクテル樹海",
       "mapNo": 21,
-      "x": 25.0,
-      "y": 6.9
+      "x": 24.7,
+      "y": 21.0
     },
     {
       "file": "3_yaktel_6.webp",
       "areaId": "ヤクテル樹海",
       "mapNo": 22,
-      "x": 31.0,
-      "y": 18.1
+      "x": 22.7,
+      "y": 35.9
     },
     {
       "file": "3_yaktel_7.webp",
       "areaId": "ヤクテル樹海",
       "mapNo": 23,
-      "x": 38.5,
-      "y": 28.1
+      "x": 31.2,
+      "y": 21.9
     },
     {
       "file": "3_yaktel_8.webp",
       "areaId": "ヤクテル樹海",
       "mapNo": 24,
-      "x": 35.0,
-      "y": 35.3
+      "x": 36.7,
+      "y": 12.5
     },
     {
       "file": "4_shaaloani_1.webp",
       "areaId": "シャーローニ荒野",
       "mapNo": 25,
-      "x": 0,
-      "y": 0
+      "x": 12.5,
+      "y": 14.3
     },
     {
       "file": "4_shaaloani_2.webp",
       "areaId": "シャーローニ荒野",
       "mapNo": 26,
-      "x": 10.3,
-      "y": 35.9
+      "x": 18.5,
+      "y": 11.5
     },
     {
       "file": "4_shaaloani_3.webp",
       "areaId": "シャーローニ荒野",
       "mapNo": 27,
-      "x": 18.6,
-      "y": 15.8
+      "x": 18.2,
+      "y": 21.0
     },
     {
       "file": "4_shaaloani_4.webp",
       "areaId": "シャーローニ荒野",
       "mapNo": 28,
-      "x": 20.2,
-      "y": 23.0
+      "x": 19.6,
+      "y": 34.5
     },
     {
       "file": "4_shaaloani_5.webp",
       "areaId": "シャーローニ荒野",
       "mapNo": 29,
-      "x": 25.0,
-      "y": 6.9
+      "x": 25.6,
+      "y": 19.6
     },
     {
       "file": "4_shaaloani_6.webp",
       "areaId": "シャーローニ荒野",
       "mapNo": 30,
-      "x": 31.0,
-      "y": 18.1
+      "x": 29.3,
+      "y": 8.3
     },
     {
       "file": "4_shaaloani_7.webp",
       "areaId": "シャーローニ荒野",
       "mapNo": 31,
-      "x": 38.5,
-      "y": 28.1
+      "x": 31.8,
+      "y": 32.9
     },
     {
       "file": "4_shaaloani_8.webp",
       "areaId": "シャーローニ荒野",
       "mapNo": 32,
-      "x": 35.0,
-      "y": 35.3
+      "x": 35.5,
+      "y": 16.8
     },
     {
       "file": "5_heritage_1.webp",
       "areaId": "ヘリテージファウンド",
       "mapNo": 33,
-      "x": 0,
-      "y": 0
+      "x": 9.1,
+      "y": 21.3
     },
     {
       "file": "5_heritage_2.webp",
       "areaId": "ヘリテージファウンド",
       "mapNo": 34,
-      "x": 10.3,
-      "y": 35.9
+      "x": 16.6,
+      "y": 13.1
     },
     {
       "file": "5_heritage_3.webp",
       "areaId": "ヘリテージファウンド",
       "mapNo": 35,
-      "x": 18.6,
-      "y": 15.8
+      "x": 17.2,
+      "y": 22.3
     },
     {
       "file": "5_heritage_4.webp",
       "areaId": "ヘリテージファウンド",
       "mapNo": 36,
-      "x": 20.2,
-      "y": 23.0
+      "x": 16.8,
+      "y": 35.8
     },
     {
       "file": "5_heritage_5.webp",
       "areaId": "ヘリテージファウンド",
       "mapNo": 37,
-      "x": 25.0,
-      "y": 6.9
+      "x": 22.0,
+      "y": 19.0
     },
     {
       "file": "5_heritage_6.webp",
       "areaId": "ヘリテージファウンド",
       "mapNo": 38,
-      "x": 31.0,
-      "y": 18.1
+      "x": 26.3,
+      "y": 30.8
     },
     {
       "file": "5_heritage_7.webp",
       "areaId": "ヘリテージファウンド",
       "mapNo": 39,
-      "x": 38.5,
-      "y": 28.1
+      "x": 31.1,
+      "y": 8.3
     },
     {
       "file": "5_heritage_8.webp",
       "areaId": "ヘリテージファウンド",
       "mapNo": 40,
-      "x": 35.0,
-      "y": 35.3
+      "x": 35.7,
+      "y": 25.5
     }
   ]
 }
