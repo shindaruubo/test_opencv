@@ -706,7 +706,7 @@ import {
                 updateRoomUI();
                 recalculateAndRenderRoute();
             }, (err) => {
-                console.error('Firebase購読エラー:', err);
+                console.error('Firebaseエラー:', err);
                 showRoomError('共有部屋との通信でエラーが発生しました: ' + (err.message || err));
             });
 
@@ -789,7 +789,7 @@ import {
         try {
             await navigator.clipboard.writeText(shareUrl.toString());
             const prev = copyRoomUrlBtn.textContent;
-            copyRoomUrlBtn.textContent = '✅ コピーしました！';
+            copyRoomUrlBtn.textContent = 'コピーしました！';
             setTimeout(() => {
                 copyRoomUrlBtn.textContent = prev;
             }, 1400);
@@ -894,8 +894,8 @@ import {
         }
         if (cameraToggleBtn) {
             cameraToggleBtn.textContent = isCameraPaused
-                ? '▶ カメラを再開する'
-                : '⏸ カメラを一時停止';
+                ? 'カメラを再開'
+                : 'カメラを停止';
         }
     }
 
@@ -1104,7 +1104,7 @@ import {
             isCameraPaused = false;
             clearCameraPauseSession();
             updateCameraUIState();
-            if (modeToggleBtn) modeToggleBtn.textContent = '📋 PC用（貼り付け）に切替';
+            if (modeToggleBtn) modeToggleBtn.textContent = 'PC用（貼り付け）に切替';
             if (activeRoomCode) {
                 await startCamera();
                 scrollToCameraStage();
@@ -1115,7 +1115,7 @@ import {
                 statusEl.textContent = getReadyStatusMessage();
             }
         } else {
-            if (modeToggleBtn) modeToggleBtn.textContent = '📷 スマホ用（カメラ）に切替';
+            if (modeToggleBtn) modeToggleBtn.textContent = 'スマホ用（カメラ）に切替';
             stopCamera();
             if (isCvReady && isConfigReady && isJsonReady) {
                 statusEl.textContent = getReadyStatusMessage();
@@ -1692,10 +1692,10 @@ import {
         if (confidence === 'none' || !best) {
             judgeResultEl.innerHTML = `
                 <div class="result-hero is-none">
-                    <div class="result-badge">わからんが？</div>
+                    <div class="result-badge">わからんよ</div>
                     <div class="result-comment">
                         適当な写真撮ってない？<br>
-                        あるいはノイズが多いか、撮り直してみて
+                        ノイズが多いとか  撮り直してみて
                     </div>
                 </div>
             `;
@@ -1709,7 +1709,7 @@ import {
         if (confidence === 'triple') {
             heroClass = 'is-high';
             badgeText = 'これでしょ？';
-            commentText = 'これだべ？';
+            commentText = 'まあ合ってるでしょう';
         } else if (confidence === 'streak') {
             heroClass = 'is-high';
             badgeText = 'これ？';
@@ -1725,7 +1725,7 @@ import {
                 <div class="result-comment">${commentText}</div>
                 <img class="result-hero-img" src="${safeBestImgSrc}" alt="第1候補" onerror="this.style.display='none'">
                 <button type="button" class="decide-btn decide-btn-main" data-name="${safeBestName}">
-                    📍 ルートに追加
+                    ルートに追加
                 </button>
             </div>
         `;
@@ -1743,7 +1743,7 @@ import {
                         <div class="result-sub-info">
                             <div class="result-sub-rank">候補 ${idx + 2}</div>
                             <button type="button" class="decide-btn decide-btn-sub" data-name="${safeName}">
-                                📍 ルートに追加
+                                ルートに追加
                             </button>
                         </div>
                     </div>
@@ -1780,7 +1780,7 @@ import {
 
             judgeResultEl.innerHTML = `
                 <div class="result-added-notice">
-                    ✅ ${escapeHtml(label)} を共有ルートに追加しました！（現在 ${addedTreasures.length}枚）
+                    ${escapeHtml(label)} を共有ルートに追加しました！（現在 ${addedTreasures.length}枚）
                 </div>
             `;
         } catch (err) {
@@ -2656,7 +2656,7 @@ import {
             routeSummaryEl.textContent = currentLocation
                 ? '未消化の地図はありません（上の判定から次の地図を追加できます）'
                 : '地図がまだ追加されていません';
-            routeListEl.innerHTML = `<div class="route-empty">上の判定結果から「📍 ルートに追加」を押すと、ここに最短順のリストが表示されます。</div>`;
+            routeListEl.innerHTML = `<div class="route-empty">上の判定結果から「ルートに追加」を押すと、ここに最短順のリストが表示されます。</div>`;
             copyMacroBtn.disabled = true;
             return;
         }
