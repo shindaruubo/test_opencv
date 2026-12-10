@@ -1213,25 +1213,25 @@
 
             <!-- 未入室時 -->
             <div id="room-join-form" style="display: flex; flex-direction: column; gap: 10px;">
-                <div class="panel-title">🏠 PT共有ルーム（作成から3時間で自動リセット）</div>
+                <div class="panel-title">PT共有ルーム（作成から3時間で自動リセット）</div>
                 <div class="room-form-grid">
                     <div class="room-field">
-                        <label for="room-code-input">部屋番号（英数字 3〜16文字）</label>
+                        <label for="room-code-input">部屋番号</label>
                         <div class="room-input-row">
                             <input type="text" id="room-code-input" class="room-input" placeholder="例: G18PT"
                                 maxlength="16" autocomplete="off">
-                            <button type="button" id="room-gen-btn" class="room-gen-btn" title="ランダムな部屋番号を発行">🎲
-                                発行</button>
+                            <button type="button" id="room-gen-btn" class="room-gen-btn" title="ランダムな部屋番号を発行">
+                                ランダム生成</button>
                         </div>
                     </div>
                     <div class="room-field">
-                        <label for="player-name-input">あなたの名前（任意）</label>
+                        <label for="player-name-input">あなたの名前を入力</label>
                         <input type="text" id="player-name-input" class="room-input" placeholder="例: なまえ" maxlength="15"
                             autocomplete="nickname">
                     </div>
                 </div>
                 <div id="room-error-msg" class="room-error-msg"></div>
-                <button type="button" id="room-join-btn" class="room-join-btn">🚪 この部屋に入る / 作成する</button>
+                <button type="button" id="room-join-btn" class="room-join-btn">この部屋に入る / 作成する</button>
                 <div class="sub-note">
                     同じ部屋番号に入ると、PT全員の追加地図・現在地・最適ルートがリアルタイム共有されます。
                 </div>
@@ -1248,9 +1248,9 @@
                 </div>
                 <div id="room-members-display" class="room-members-text"></div>
                 <div class="room-active-actions">
-                    <button type="button" id="copy-room-url-btn" class="sub-action-btn">🔗 招待URLコピー</button>
-                    <button type="button" id="copy-room-code-btn" class="sub-action-btn">📋 部屋番号コピー</button>
-                    <button type="button" id="room-leave-btn" class="sub-action-btn is-danger">🚪 退室</button>
+                    <button type="button" id="copy-room-url-btn" class="sub-action-btn">招待URLコピー</button>
+                    <button type="button" id="copy-room-code-btn" class="sub-action-btn">部屋番号コピー</button>
+                    <button type="button" id="room-leave-btn" class="sub-action-btn is-danger">退室</button>
                 </div>
             </div>
         </div>
@@ -1279,12 +1279,12 @@
                 <button type="button" class="zoom-btn" data-zoom="2">2.0x</button>
             </div>
             <div id="camera-msg"></div>
-            <button id="snap" type="button">📷 撮影して判定する</button>
+            <button id="snap" type="button">撮影</button>
             <div id="camera-paused-note">
-                ⏸ カメラは一時停止中（省電力モード）です。<br>
-                追加で撮影したいときは下のボタンから再開できます。
+                カメラは一時停止中です。<br>
+                追加は下のボタンから。
             </div>
-            <button id="camera-toggle-btn" type="button">⏸ カメラを一時停止（節電）</button>
+            <button id="camera-toggle-btn" type="button">カメラを一時停止</button>
         </div>
 
         <!-- スクショ貼り付け側 -->
@@ -1323,7 +1323,7 @@
                         <line x1="1" y1="6" x2="17" y2="6" stroke="#2563eb" stroke-width="2.5" stroke-linecap="round" />
                         <polygon points="15,2 23,6 15,10" fill="#2563eb" />
                     </svg>
-                    マウント移動
+                    徒歩(かち)
                 </span>
                 <span class="legend-item">
                     <svg class="legend-svg" width="26" height="14" viewBox="0 0 26 14" aria-hidden="true">
@@ -1331,7 +1331,7 @@
                             stroke-dasharray="3 2" stroke-linecap="round" />
                         <polygon points="18,4 25,10 16,11" fill="#9333ea" />
                     </svg>
-                    テレポ（跳躍）
+                    テレポ
                 </span>
                 <span class="legend-item">
                     <svg class="legend-svg" width="14" height="16" viewBox="0 0 24 28" aria-hidden="true">
@@ -1345,7 +1345,7 @@
             </div>
 
             <div class="route-current-bar">
-                <span id="current-pos-display">現在地: 未設定（最短の始点を自動計算）</span>
+                <span id="current-pos-display">現在地: 未設定（適当に開始点を決定）</span>
                 <button type="button" id="clear-current-btn" class="sub-action-btn"
                     style="display: none;">現在地を未設定に戻す</button>
             </div>
@@ -1358,15 +1358,15 @@
 
             <div class="route-controls">
                 <div class="route-bulk-btns">
-                    <button type="button" id="copy-macro-btn" class="sub-action-btn">📋 PTマクロコピー</button>
-                    <button type="button" id="reset-route-btn" class="sub-action-btn is-danger">🗑 リスト全消去</button>
+                    <button type="button" id="copy-macro-btn" class="sub-action-btn">PTマクロコピー</button>
+                    <button type="button" id="reset-route-btn" class="sub-action-btn is-danger">リスト全消去</button>
                 </div>
             </div>
         </div>
     </div>
 
     <div class="footer-actions">
-        <button id="scroll-top-btn" type="button">⬆ 一番上に戻る（もう1回試す）</button>
+        <button id="scroll-top-btn" type="button">一番上に戻る</button>
         <button id="mode-toggle-btn" type="button"></button>
     </div>
 
